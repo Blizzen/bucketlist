@@ -3,6 +3,15 @@
 	"key.bucketlist.open": "Open Bucketlist",
 
 	"bucketlist.screen.title": "Bucketlist",
+	"bucketlist.screen.overview": "Overview",
+	"bucketlist.screen.show_all": "Show: All",
+	"bucketlist.screen.show_missing": "Show: Missing",
+	"bucketlist.screen.side_on": "Side: On",
+	"bucketlist.screen.side_off": "Side: Off",
+	"bucketlist.screen.base": "Base: %s",
+	"bucketlist.screen.pattern": "Pattern: %s",
+	"bucketlist.screen.collected": "Collected",
+	"bucketlist.screen.not_collected": "Not collected",
 	"bucketlist.progress.global": "%s / %s variants",
 	"bucketlist.progress.named": "%s / %s named",
 

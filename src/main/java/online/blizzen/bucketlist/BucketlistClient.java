@@ -37,8 +37,9 @@ public class BucketlistClient implements ClientModInitializer {
 	private static final int SCAN_INTERVAL_TICKS = 20; // ~1s
 
 	private static CollectionStore store;
+	private static Settings settings;
 	private final CollectionScanner scanner = new CollectionScanner();
-	private KeyBinding openKey;
+	private static KeyBinding openKey;
 	private int tickCounter;
 	private Path configDir;
 	private String currentServer = "unknown";
@@ -54,9 +55,19 @@ public class BucketlistClient implements ClientModInitializer {
 		return store;
 	}
 
+	public static Settings settings() {
+		return settings;
+	}
+
+	/** Whether a key press is the user's "Open Bucketlist" key (which also closes the screen). */
+	public static boolean isOpenKey(int keyCode, int scanCode) {
+		return openKey != null && openKey.matchesKey(keyCode, scanCode);
+	}
+
 	@Override
 	public void onInitializeClient() {
 		configDir = FabricLoader.getInstance().getConfigDir();
+		settings = Settings.load(configDir);
 		store = new CollectionStore(configDir);
 
 		openKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -128,7 +139,9 @@ public class BucketlistClient implements ClientModInitializer {
 			return false;
 		}
 		store.saveIfDirty();
-		Diagnostics.writeScanEvent(configDir, now, currentServer, scan, added, store.count());
+		if (settings.diagnostics) {
+			Diagnostics.writeScanEvent(configDir, now, currentServer, scan, added, store.count());
+		}
 		Bucketlist.LOGGER.info("+{} new variant(s); scan found {} distinct from {} bucket stack(s); {} total",
 				added.size(), scan.variants().size(), scan.sourceStacks(), store.count());
 
@@ -140,7 +153,9 @@ public class BucketlistClient implements ClientModInitializer {
 	}
 
 	private void flushToast(MinecraftClient client) {
-		ToastQueue.onCollected(client, List.copyOf(pendingToast), store);
+		if (settings.toasts) {
+			ToastQueue.onCollected(client, List.copyOf(pendingToast), store);
+		}
 		pendingToast.clear();
 	}
 
