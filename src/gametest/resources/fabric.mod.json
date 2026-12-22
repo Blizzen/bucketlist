@@ -1,0 +1,15 @@
+{
+	"schemaVersion": 1,
+	"id": "bucketlist-gametest",
+	"version": "1.0.0",
+	"name": "Bucketlist game test",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"online.blizzen.bucketlist.gametest.BucketlistClientGameTest"
+		]
+	},
+	"depends": {
+		"bucketlist": "*"
+	}
+}
