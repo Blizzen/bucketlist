@@ -3,7 +3,7 @@
 	"id": "bucketlist",
 	"version": "${version}",
 	"name": "Bucketlist",
-	"description": "A standalone client-side mod that tracks your collection of all 3,072 tropical fish variants on any server — nothing installed server-side, not a datapack. It watches your own inventory and shows your progress in an advancement-style screen with its own toasts.",
+	"description": "A standalone client-side mod that tracks your collection of all 3,072 tropical fish variants on any server — nothing installed server-side, not a datapack. It watches your own inventory and shows your progress in its own screen with its own toasts.",
 	"authors": [
 		"Blizzen"
 	],
@@ -21,7 +21,7 @@
 	},
 	"depends": {
 		"fabricloader": ">=0.16",
-		"minecraft": "~1.21.4",
+		"minecraft": "1.21.4",
 		"java": ">=21",
 		"fabric-api": "*"
 	}
