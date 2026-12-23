@@ -13,7 +13,7 @@ import java.util.stream.Stream;
  * Identity of one collection (one server or one world), and the file it lives in.
  *
  * @param id          stable, human-readable identity; also written into the save file
- * @param oldFiles    names of the files v0.1.0 may have written for the same place;
+ * @param oldFiles    names of the files earlier builds may have written for the same place;
  *                    {@link SaveFile} merges them
  * @param anyCase     whether old files are to be found whatever the case of their name
  * @param justCreated whether the place is too new for v0.1.0 to have known it, so that an old
@@ -50,9 +50,11 @@ public record ServerKey(String id, List<String> oldFiles, boolean anyCase, boole
 	 *
 	 *  @param age how long the world has existed, in ticks */
 	public static ServerKey singleplayer(String folder, long seed, String levelName, long age) {
+		// Unreleased builds after v0.1.0 went by the folder alone.
+		String withoutSeed = new ServerKey("singleplayer/" + folder, List.of(), false, false).fileName();
 		// Only a hash of the seed: players share their files, but not always their seeds.
 		return new ServerKey("singleplayer/" + folder + "/" + hash(Long.toString(seed)),
-				List.of(oldFile("singleplayer/" + levelName)), false, age < NEW_WORLD_TICKS);
+				List.of(oldFile("singleplayer/" + levelName), withoutSeed), false, age < NEW_WORLD_TICKS);
 	}
 
 	/** Realms hand out a different address per session, so use the realm's name. Realms with the

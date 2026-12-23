@@ -183,6 +183,15 @@ class CollectionStoreTest {
 		assertEquals(Set.of(1), reopen(world("\u65e5\u672c", "\u65e5\u672c")));
 	}
 
+	/** Unreleased builds after v0.1.0 named a world's file after its folder alone. */
+	@Test
+	void mergesTheFileOfAnUnreleasedBuild() throws IOException {
+		Files.writeString(dir.resolve("singleplayer_New_World-99217b82.json"),
+				"{ \"server\": \"singleplayer/New World\", \"variants\": { \"0\": 5 } }");
+		assertEquals(Set.of(0), reopen(world("New World", "Renamed since")));
+		assertEquals(Set.of(), reopen(world("New World (1)", "New World")));
+	}
+
 	@Test
 	void aNewWorldDoesNotTakeOverAnOldFile() throws IOException {
 		Path old = dir.resolve("singleplayer_New_World.json");
