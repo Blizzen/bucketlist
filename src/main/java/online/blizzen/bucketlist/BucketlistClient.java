@@ -1,21 +1,24 @@
 package online.blizzen.bucketlist;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.util.WorldSavePath;
 import online.blizzen.bucketlist.detect.CollectionScanner;
 import online.blizzen.bucketlist.detect.Diagnostics;
 import online.blizzen.bucketlist.detect.ScanResult;
 import online.blizzen.bucketlist.store.CollectionStore;
+import online.blizzen.bucketlist.store.ServerKey;
 import online.blizzen.bucketlist.toast.ToastQueue;
 import online.blizzen.bucketlist.ui.BucketlistScreen;
-import online.blizzen.bucketlist.variant.NamedVarieties;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
@@ -23,12 +26,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Client entrypoint. Bucketlist is a client-side advancement engine: it watches what you
- * collect locally, persists progress per-server, and renders an advancement-style screen
- * with its own toasts — all without any server-side datapack.
- *
- * <p>This v0.1 slice wires detection + per-server persistence + a live-count screen. The
- * full data-driven tree render and tiered toasts are the next slice (see docs/DESIGN.md).
+ * Client entrypoint. Bucketlist watches what you collect locally, persists progress
+ * per-server, and shows it in its own screen with its own toasts — all without anything on
+ * the server. This class wires scan -> store -> toast; see docs/DESIGN.md.
  */
 public class BucketlistClient implements ClientModInitializer {
 
@@ -39,12 +39,12 @@ public class BucketlistClient implements ClientModInitializer {
 	private KeyBinding openKey;
 	private int tickCounter;
 	private Path configDir;
-	private String currentServerKey = "unknown";
+	private String currentServer = "unknown";
+	private ClientPlayNetworkHandler currentHandler; // the connection the open store belongs to
 
 	// Toast debounce: accumulate newly-collected variants and emit ONE coalesced toast once
 	// collection goes quiet for a scan (or the burst gets large), instead of one per scan.
 	private final List<Integer> pendingToast = new ArrayList<>();
-	private int idleScans;
 	private static final int TOAST_FLUSH_SIZE = 64;
 
 	/** The active per-server collection store (may be closed when not in a world). */
@@ -54,8 +54,6 @@ public class BucketlistClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		Bucketlist.LOGGER.info("Bucketlist starting (client-side advancement engine)");
-
 		configDir = FabricLoader.getInstance().getConfigDir();
 		store = new CollectionStore(configDir);
 
@@ -67,11 +65,13 @@ public class BucketlistClient implements ClientModInitializer {
 		));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-			currentServerKey = serverKey(client);
-			store.open(currentServerKey);
+			ServerKey key = serverKey(client);
+			pendingToast.clear();
+			currentServer = key.id();
+			currentHandler = handler;
+			store.open(key);
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> store.close());
-
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> store.close());
 		ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
 	}
 
@@ -80,6 +80,14 @@ public class BucketlistClient implements ClientModInitializer {
 			client.setScreen(new BucketlistScreen());
 		}
 
+		// Leaving is noticed here rather than in Fabric's DISCONNECT event: that can fire on the
+		// network thread, while the store belongs to this one, and the game drops tasks queued
+		// from there when it disconnects.
+		if (currentHandler != null && client.getNetworkHandler() != currentHandler) {
+			currentHandler = null;
+			pendingToast.clear();
+			store.close();
+		}
 		if (client.world == null || client.player == null || !store.isOpen()) {
 			return;
 		}
@@ -87,7 +95,19 @@ public class BucketlistClient implements ClientModInitializer {
 			return;
 		}
 
-		ScanResult scan = scanner.scan(client);
+		boolean foundNew = record(client, scanner.scan(client));
+		store.saveIfDirty(); // normally a no-op; retries a failed write
+		if (!foundNew && !pendingToast.isEmpty()) {
+			// One quiet scan after a burst -> emit a single coalesced toast.
+			flushToast(client);
+		}
+	}
+
+	/** Stores what a scan found. Returns true if any of it was new. */
+	private boolean record(MinecraftClient client, ScanResult scan) {
+		if (!store.isOpen()) {
+			return false;
+		}
 		long now = System.currentTimeMillis();
 		List<Integer> added = new ArrayList<>();
 		for (int variant : scan.variants()) {
@@ -95,51 +115,44 @@ public class BucketlistClient implements ClientModInitializer {
 				added.add(variant);
 			}
 		}
-		if (!added.isEmpty()) {
-			store.saveIfDirty();
-			Diagnostics.writeScanEvent(configDir, now, currentServerKey, scan, added, store.count());
-			Bucketlist.LOGGER.info("Bucketlist: +{} new variant(s); scan found {} distinct from {} bucket stack(s); {} total",
-					added.size(), scan.variants().size(), scan.sourceStacks(), store.count());
+		if (added.isEmpty()) {
+			return false;
+		}
+		store.saveIfDirty();
+		Diagnostics.writeScanEvent(configDir, now, currentServer, scan, added, store.count());
+		Bucketlist.LOGGER.info("+{} new variant(s); scan found {} distinct from {} bucket stack(s); {} total",
+				added.size(), scan.variants().size(), scan.sourceStacks(), store.count());
 
-			pendingToast.addAll(added);
-			idleScans = 0;
-			if (pendingToast.size() >= TOAST_FLUSH_SIZE) {
-				flushToast(client);
-			}
-		} else if (!pendingToast.isEmpty() && ++idleScans >= 1) {
-			// One quiet scan after a burst -> emit a single coalesced toast.
+		pendingToast.addAll(added);
+		if (pendingToast.size() >= TOAST_FLUSH_SIZE) {
 			flushToast(client);
 		}
+		return true;
 	}
 
 	private void flushToast(MinecraftClient client) {
-		if (pendingToast.isEmpty()) {
-			return;
-		}
-		int namedCount = 0;
-		for (int v : store.collectedVariants()) {
-			if (NamedVarieties.isNamed(v)) {
-				namedCount++;
-			}
-		}
-		ToastQueue.onCollected(client, List.copyOf(pendingToast), namedCount, store.count());
+		ToastQueue.onCollected(client, List.copyOf(pendingToast), store.namedCount(), store.count());
 		pendingToast.clear();
-		idleScans = 0;
 	}
 
-	/** Multiplayer: server address. Singleplayer: world name. */
-	private static String serverKey(MinecraftClient client) {
+	private static ServerKey serverKey(MinecraftClient client) {
 		ServerInfo info = client.getCurrentServerEntry();
-		if (info != null && info.address != null && !info.address.isEmpty()) {
-			return info.address;
-		}
-		if (client.getServer() != null) {
-			try {
-				return "singleplayer/" + client.getServer().getSaveProperties().getLevelName();
-			} catch (Exception ignored) {
-				// fall through
+		if (info != null) {
+			if (info.isRealm()) {
+				return ServerKey.realm(info.name);
+			}
+			if (info.isLocal()) {
+				return ServerKey.lan(info.name);
+			}
+			if (info.address != null && !info.address.isBlank()) {
+				return ServerKey.multiplayer(info.address);
 			}
 		}
-		return "unknown";
+		if (client.getServer() != null) {
+			Path world = client.getServer().getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
+			return ServerKey.singleplayer(world.getFileName().toString(),
+					client.getServer().getSaveProperties().getLevelName());
+		}
+		return ServerKey.multiplayer("unknown");
 	}
 }
