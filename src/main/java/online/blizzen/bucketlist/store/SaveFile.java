@@ -16,8 +16,12 @@ import java.util.Set;
 
 /**
  * The collection of one place, in memory and on disk. {@link #sync} brings the two together; it
- * never chooses between files but merges all of them, so it can stop anywhere, be repeated and
- * run in two clients at once without losing anything.
+ * never chooses between files but merges all of them, so it can stop anywhere and be repeated
+ * without losing anything.
+ *
+ * <p>Two clients may use the same folder. If both save in the same instant, one can replace what
+ * the other has just written. So a save is looked at again until a second later, and repeated if
+ * it is gone. What remains: the latest catch is lost if the client that made it stops before that.
  */
 final class SaveFile {
 
@@ -26,7 +30,8 @@ final class SaveFile {
 	private final Path file;
 	private final Path backup;
 	private boolean oldFilesDone;
-	private boolean done; // nothing to do until the next catch
+	private boolean synced; // the last sync left nothing to do
+	private int looks; // how often to look again whether our last save is still there
 	private boolean unsaved; // the file lacks something that is in memory
 	private final Set<String> reported = new HashSet<>();
 
@@ -37,7 +42,7 @@ final class SaveFile {
 	}
 
 	boolean isDone() {
-		return done;
+		return synced && looks == 0;
 	}
 
 	boolean isUnsaved() {
@@ -54,13 +59,22 @@ final class SaveFile {
 			return false;
 		}
 		unsaved = true;
-		done = false;
+		synced = false;
 		return true;
+	}
+
+	/** The regular {@link #sync}, about once a second. */
+	void tick() {
+		sync();
+		if (synced && looks > 0) {
+			looks--;
+		}
 	}
 
 	/** Merges what is on disk into memory and, if the main file then lacks anything, writes it.
 	 *  What cannot be done right now is left for the next call. */
 	void sync() {
+		synced = false;
 		// Another client may have written since we last looked, so always read first.
 		SaveData main = read(file);
 		SaveData previous = read(backup);
@@ -76,22 +90,24 @@ final class SaveFile {
 		if (main.isNewer() || previous != null && previous.isNewer()) {
 			report(file, "was written by a newer version of Bucketlist, so new catches are not saved", null);
 			unsaved = false;
-			done = true;
+			synced = true;
 			return;
 		}
 		if (!oldFilesDone && previous != null) { // main and previous say which ones to skip
 			oldFilesDone = mergeOldFiles();
 		}
-		unsaved = !data.sameProgress(main);
-		if (unsaved) {
-			try {
-				JsonFiles.write(file, data.toJson(key.id()), previous == null ? null : backup);
-				unsaved = false;
-			} catch (IOException e) {
-				report(file, "could not be saved; will keep trying", e);
-			}
+		unsaved = !main.hasAllOf(data);
+		if (!unsaved) {
+			synced = previous != null && oldFilesDone;
+			return;
 		}
-		done = !unsaved && previous != null && oldFilesDone;
+		try {
+			JsonFiles.write(file, data.toJson(key.id()), previous == null ? null : backup);
+			unsaved = false;
+			looks = 2; // the first may follow at once, the second is a second later
+		} catch (IOException e) {
+			report(file, "could not be saved; will keep trying", e);
+		}
 	}
 
 	/** Returns null if the file cannot be read right now, and nothing if it is missing or was

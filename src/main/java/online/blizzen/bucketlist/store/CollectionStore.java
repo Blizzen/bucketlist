@@ -16,7 +16,7 @@ import java.util.Set;
  * files itself; the user never authors them.
  *
  * <p>Progress is never thrown away. {@link SaveFile} does the reading and writing of one place;
- * this class knows which place is active and remembers those that could not be saved yet.
+ * this class knows which place is active and remembers those left before all was done.
  *
  * <p>Not thread-safe; use it from the client thread only.
  */
@@ -26,8 +26,8 @@ public final class CollectionStore {
 
 	private final Path dir;
 	private SaveFile active;
-	/** Places that were left before their progress could be saved, by file name. */
-	private final Map<String, SaveFile> unsaved = new HashMap<>();
+	/** Places that were left before all was done, by file name. */
+	private final Map<String, SaveFile> unfinished = new HashMap<>();
 
 	public CollectionStore(Path configDir) {
 		this.dir = configDir.resolve(Bucketlist.MOD_ID);
@@ -36,7 +36,7 @@ public final class CollectionStore {
 	/** Switch to a server's collection, saving any previous one. */
 	public void open(ServerKey key) {
 		close();
-		active = unsaved.remove(key.fileName());
+		active = unfinished.remove(key.fileName());
 		if (active == null) {
 			active = new SaveFile(dir, key);
 		}
@@ -48,8 +48,8 @@ public final class CollectionStore {
 			return;
 		}
 		active.sync(); // even if all is saved: another client may have replaced the file
-		if (active.isUnsaved()) {
-			unsaved.put(active.file().getFileName().toString(), active);
+		if (!active.isDone()) {
+			unfinished.put(active.file().getFileName().toString(), active);
 		}
 		active = null;
 	}
@@ -58,19 +58,20 @@ public final class CollectionStore {
 	public void stop() {
 		close();
 		saveIfDirty();
-		unsaved.values().forEach(s -> Bucketlist.LOGGER.error(
+		unfinished.values().stream().filter(SaveFile::isUnsaved).forEach(s -> Bucketlist.LOGGER.error(
 				"The latest catches could not be saved to {} before the game stopped and are lost", s.file()));
 	}
 
-	/** Does whatever is still to be done, for places already left too: after a new catch, or
-	 *  because it failed before. Call it often. */
+	/** Does whatever is still to be done, for places already left too: save a new catch, try
+	 *  again what failed, look whether the last save is still there. Call it after a catch, and
+	 *  about once a second. */
 	public void saveIfDirty() {
 		if (active != null && !active.isDone()) {
-			active.sync();
+			active.tick();
 		}
-		unsaved.values().removeIf(s -> {
-			s.sync();
-			return !s.isUnsaved();
+		unfinished.values().removeIf(s -> {
+			s.tick();
+			return s.isDone();
 		});
 	}
 

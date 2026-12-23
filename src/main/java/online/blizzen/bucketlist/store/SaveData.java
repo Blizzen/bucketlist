@@ -132,7 +132,10 @@ final class SaveData {
 				.forEach(e -> others.add(e.getKey(), e.getValue()));
 	}
 
-	boolean sameProgress(SaveData other) {
-		return variants.equals(other.variants) && oldFiles.equals(other.oldFiles);
+	/** Whether writing {@code other}, which includes this, would add anything. A different hash of
+	 *  an old file does not count: two clients that know different ones would take turns writing
+	 *  theirs for ever. The next start then merges that file once more, which changes nothing. */
+	boolean hasAllOf(SaveData other) {
+		return variants.equals(other.variants) && oldFiles.keySet().containsAll(other.oldFiles.keySet());
 	}
 }

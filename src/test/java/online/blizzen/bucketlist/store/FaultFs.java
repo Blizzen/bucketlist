@@ -19,7 +19,7 @@ import java.util.*;
  * can be made to fail once (a lock held by a virus scanner, a full disk) or to be the last thing
  * that ever happens (the process is killed; a write in progress stays half done).
  */
-final class FaultFs extends FileSystemProvider {
+public final class FaultFs extends FileSystemProvider {
 
 	static final class Killed extends Error {
 		Killed(String at) {
@@ -35,7 +35,7 @@ final class FaultFs extends FileSystemProvider {
 	private Mode mode = Mode.NONE;
 	private int at;
 	/** Every operation on a path accepted by this test fails until it is cleared. */
-	java.util.function.BiPredicate<String, Path> broken = (op, p) -> false;
+	public java.util.function.BiPredicate<String, Path> broken = (op, p) -> false;
 	private boolean dead;
 
 	/** Lets the process die at the given step. */
@@ -49,7 +49,16 @@ final class FaultFs extends FileSystemProvider {
 		at = step;
 	}
 
-	Path wrap(Path p) {
+	/** Set to give temporary files names of their own, as another process would. */
+	String processName;
+
+	private Path own(Path p) {
+		Path d = un(p);
+		String name = d.getFileName().toString();
+		return processName != null && name.endsWith(".tmp") ? d.resolveSibling(name + processName) : d;
+	}
+
+	public Path wrap(Path p) {
 		return p == null ? null : new P(p);
 	}
 
@@ -98,7 +107,7 @@ final class FaultFs extends FileSystemProvider {
 		if (step("create", path)) {
 			throw die();
 		}
-		FileChannel c = real.newFileChannel(un(path), options, attrs);
+		FileChannel c = real.newFileChannel(own(path), options, attrs);
 		return new FileChannel() {
 			@Override
 			public int write(ByteBuffer src) throws IOException {
@@ -209,7 +218,7 @@ final class FaultFs extends FileSystemProvider {
 		if (step("move " + un(s).getFileName() + " ->", t)) {
 			throw die();
 		}
-		real.move(un(s), un(t), o);
+		real.move(own(s), un(t), o);
 	}
 
 	@Override
@@ -217,7 +226,7 @@ final class FaultFs extends FileSystemProvider {
 		if (step("delete", p)) {
 			throw die();
 		}
-		real.delete(un(p));
+		real.delete(own(p));
 	}
 
 	@Override

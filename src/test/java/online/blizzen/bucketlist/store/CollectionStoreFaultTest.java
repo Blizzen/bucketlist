@@ -1,5 +1,8 @@
 package online.blizzen.bucketlist.store;
 
+import online.blizzen.bucketlist.CollectionTracker;
+import online.blizzen.bucketlist.Settings;
+import online.blizzen.bucketlist.detect.ScanResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -12,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.Semaphore;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -247,6 +251,10 @@ class CollectionStoreFaultTest {
 		assertTrue(Files.readString(dir.resolve("other.net.json")).contains("\"" + NEW_B + "\": 2000"));
 		int steps = fs.log.size();
 		store.saveIfDirty();
+		store.saveIfDirty();
+		assertTrue(fs.log.stream().skip(steps).allMatch(step -> step.startsWith("read")), "only looks at what it saved");
+		steps = fs.log.size();
+		store.saveIfDirty();
 		assertEquals(steps, fs.log.size(), "nothing is left to do");
 	}
 
@@ -324,6 +332,140 @@ class CollectionStoreFaultTest {
 		assertEquals(Set.of(), minus(Set.of(NEW_A), nextSession()));
 	}
 
+	/** What another client that saves in the same instant can do: replace our file, leaving no trace. */
+	private void replaceMain() throws IOException {
+		Files.writeString(main, json(2, MONTHS));
+		Files.deleteIfExists(bak);
+	}
+
+	@Test
+	void repeatsASaveThatWasReplaced() throws IOException {
+		CollectionStore store = new CollectionStore(config);
+		store.open(SERVER);
+		store.markCollected(NEW_A, 1);
+		store.saveIfDirty();
+		replaceMain();
+		store.saveIfDirty();
+		assertEquals(257, nextSession().size());
+
+		store.close(); // it still looks after this place
+		replaceMain();
+		store.saveIfDirty();
+		assertEquals(257, nextSession().size());
+		store.saveIfDirty(); // this look may have come too soon after the save
+		replaceMain();
+		store.saveIfDirty();
+		assertEquals(257, nextSession().size());
+	}
+
+	/** One finds a fish as a chest closes, just before its regular scan; the other at the same
+	 *  moment. Tries every order of their file operations. */
+	@Test
+	void twoClientsSaveInTheSameInstant() throws Exception {
+		Settings settings = Settings.load(config);
+		List<Boolean> order = new ArrayList<>(); // true: the second client goes first
+		int next;
+		do {
+			fresh();
+			ordinary();
+			Stepper a = new Stepper("a", settings, NEW_A, true);
+			Stepper b = new Stepper("b", settings, NEW_B, false);
+			for (next = 0; a.running && b.running; next++) {
+				if (next == order.size()) {
+					order.add(false);
+				}
+				(order.get(next) ? b : a).step();
+			}
+			while (a.running || b.running) {
+				(a.running ? a : b).step();
+			}
+			a.tracker.tick(a.scan, 3000); // a second later
+			b.tracker.tick(b.scan, 3000);
+			assertEquals(258, nextSession().size(), () -> "in the order " + order);
+			// the next order: like counting in binary
+			while (next > 0 && order.get(next - 1)) {
+				order.remove(--next);
+			}
+			if (next > 0) {
+				order.set(next - 1, true);
+			}
+		} while (next > 0);
+	}
+
+	/** A client on a thread of its own, which waits before each step that others can see. */
+	private final class Stepper extends Thread {
+		final CollectionTracker tracker;
+		final ScanResult scan;
+		volatile boolean running = true;
+		private final boolean chest;
+		private final Semaphore go = new Semaphore(0);
+		private final Semaphore waiting = new Semaphore(0);
+
+		Stepper(String name, Settings settings, int fish, boolean chest) {
+			FaultFs fs = new FaultFs();
+			fs.processName = name;
+			tracker = new CollectionTracker(config, settings, new CollectionStore(fs.wrap(config)), added -> {});
+			tracker.enter(SERVER);
+			scan = new ScanResult(Set.of(fish), 1);
+			this.chest = chest;
+			fs.broken = (op, p) -> {
+				if (Thread.currentThread() == this && (op.equals("read") || op.equals("move"))) {
+					pause();
+				}
+				return false;
+			};
+			start();
+			waiting.acquireUninterruptibly();
+		}
+
+		private void pause() {
+			waiting.release();
+			go.acquireUninterruptibly();
+		}
+
+		void step() {
+			go.release();
+			waiting.acquireUninterruptibly();
+		}
+
+		@Override
+		public void run() {
+			try {
+				if (chest) {
+					tracker.record(scan, 2000);
+				}
+				tracker.tick(scan, 2000);
+			} finally {
+				running = false;
+				waiting.release();
+			}
+		}
+	}
+
+	/** Each knows another state of the same old file. They must not take turns writing it. */
+	@Test
+	void twoClientsStopWriting() throws IOException {
+		Path old = dir.resolve("example.com_25565.json");
+		Files.writeString(old, json(0, Set.of(NEW_A)));
+		CollectionStore first = new CollectionStore(fs.wrap(config));
+		first.open(SERVER);
+		Files.writeString(old, json(0, Set.of(NEW_A, NEW_B)));
+		CollectionStore second = new CollectionStore(fs.wrap(config));
+		second.open(SERVER);
+		first.markCollected(NEW_C, 3000);
+		second.markCollected(NEW_C, 2000);
+		for (int i = 0; i < 5; i++) {
+			first.saveIfDirty();
+			second.saveIfDirty();
+		}
+		int steps = fs.log.size();
+		first.saveIfDirty();
+		second.saveIfDirty();
+		assertEquals(steps, fs.log.size(), "still busy");
+		assertEquals(3, first.count());
+		assertEquals(3, second.count());
+	}
+
 	@Test
 	void bothFilesDamagedKeepsBoth() throws IOException {
 		Files.writeString(main, "\0\0\0\0");
@@ -334,6 +476,46 @@ class CollectionStoreFaultTest {
 		assertEquals("\0\0\0\0", Files.readString(dir.resolve("example.com.json.corrupt")));
 		assertEquals(oneByteShort, Files.readString(dir.resolve("example.com.json.bak.corrupt")));
 		assertEquals(Set.of(NEW_A, NEW_B), nextSession());
+	}
+
+	@Test
+	void damagedFileThatCannotBeMovedIsNotWrittenOver() throws IOException {
+		Files.writeString(main, "{");
+		fs.broken = (op, p) -> op.equals("move") && p.equals(main);
+		play(new CollectionStore(fs.wrap(config)), new HashSet<>());
+		assertEquals("{", Files.readString(main));
+	}
+
+	@Test
+	void oldFileThatCannotBeReadIsMergedLater() throws IOException {
+		Files.writeString(dir.resolve("example.com_25565.json"), json(0, MONTHS));
+		fs.broken = (op, p) -> op.equals("read") && p.getFileName().toString().contains("25565");
+		mergedLater();
+	}
+
+	@Test
+	void folderThatCannotBeListedIsTriedAgain() throws IOException {
+		Files.writeString(dir.resolve("example.com_25565.json"), json(0, MONTHS));
+		fs.broken = (op, p) -> op.equals("list");
+		mergedLater();
+	}
+
+	private void mergedLater() {
+		CollectionStore store = new CollectionStore(fs.wrap(config));
+		store.open(SERVER);
+		store.saveIfDirty();
+		assertEquals(0, store.count());
+		fs.broken = (op, p) -> false;
+		store.saveIfDirty();
+		assertEquals(MONTHS, store.collectedVariants());
+	}
+
+	/** Otherwise a power cut can leave an empty file under the final name. */
+	@Test
+	void flushesBeforeRenaming() {
+		play(new CollectionStore(fs.wrap(config)), new HashSet<>());
+		String log = String.join("|", fs.log).replaceAll("\\.\\d+\\.tmp", ".tmp");
+		assertTrue(log.contains("|write example.com.json.tmp|force example.com.json.tmp|move "), log);
 	}
 
 	@Test

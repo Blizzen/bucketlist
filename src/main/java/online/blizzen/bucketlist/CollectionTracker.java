@@ -65,9 +65,10 @@ public final class CollectionTracker {
 
 	/** The regular scan, about once a second. In the menus it finds nothing. */
 	public void tick(ScanResult scan, long now) {
-		boolean foundNew = record(scan, now);
-		store.saveIfDirty(); // normally a no-op; retries what failed
-		if (!foundNew) {
+		if (!record(scan, now)) {
+			// Normally a no-op. It also looks whether the last save is still there, so there is no
+			// point in calling it right after one.
+			store.saveIfDirty();
 			announcePending();
 		}
 	}
