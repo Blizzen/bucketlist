@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its previous run; runs on main are never cancelled.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # One job, so that Minecraft and its assets are downloaded and cached once.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # Maven Central answers shared addresses with "429 Too Many Requests" when busy. By default
+      # Gradle gives up after 3 tries in 3 seconds; this keeps trying for about 2 minutes.
+      GRADLE_OPTS: >-
+        -Dorg.gradle.internal.repository.max.tentatives=10
+        -Dorg.gradle.internal.repository.initial.backoff=250
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build and run the unit tests
+        run: ./gradlew build
+
+      - name: Check that the jar names this commit
+        id: jar
+        run: |
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          unzip -p "build/libs/bucketlist-$version.jar" META-INF/MANIFEST.MF | tr -d '\r' | grep -x "Git-Commit: $GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bucketlist-${{ steps.jar.outputs.version }}-${{ github.sha }}
+          path: build/libs/bucketlist-${{ steps.jar.outputs.version }}.jar
+          if-no-files-found: error
+
+      - name: Install a virtual display and software OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libgl1-mesa-dri libxcursor1 libxi6 libxinerama1 libxrandr2
+
+      # Without a sound card the log shows ALSA and OpenAL errors; they are harmless.
+      - name: Run the client game test
+        id: gametest
+        timeout-minutes: 15
+        env:
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: xvfb-run -a -s "-screen 0 1280x1024x24" ./gradlew runClientGameTest
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.gametest.outcome != 'skipped' }}
+        with:
+          name: gametest-screenshots
+          path: build/run/clientGameTest/screenshots
