@@ -95,7 +95,9 @@ A collection only grows and every entry has a first-caught time, so files of one
 be **merged** (all variants, earliest time) and the mod never has to choose between them:
 
 - **Reading** merges the file and its `.bak`, and happens again before every write, so two clients
-  on one game folder keep each other's catches.
+  on one game folder keep each other's catches. If both save in the same instant, one can still
+  replace the other's file, so each looks again until a second later and repeats a save that is
+  gone. A catch is lost only if the client that made it stops before that.
 - **Damaged** content is set aside as `.corrupt`. A file that merely cannot be read right now (a
   lock, permissions) is left alone and never written over; catches wait in memory.
 - **Writing** flushes a temporary file to disk, renames the current file to `.bak`, and renames the
@@ -106,8 +108,8 @@ be **merged** (all variants, earliest time) and the mod never has to choose betw
   new file and left as they are, so going back to v0.1.0 works. The new file remembers their hash,
   to merge them again only if they change. v0.1.0 gave worlds of the same name one file, so all of
   them get it, except a world less than a minute old.
-- **Format.** `"format": 2`; v0.1.0 wrote none. Unknown members are kept. A file with a higher
-  format is shown but never written.
+- **Format.** `"format": 2`; v0.1.0 wrote none. Unknown members are kept. A file with a
+  higher format, or one that is not a number, is shown but never written.
 
 All of this runs on the client thread. With a full collection (100 KB) a save took about 8 ms on
 the development machine, and 25 ms the first time.
