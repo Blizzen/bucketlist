@@ -133,9 +133,11 @@ final class SaveFile {
 					if (!found.isOld()) {
 						continue; // the current file of another place
 					}
-					data.merge(found);
+					if (!key.justCreated()) {
+						data.merge(found);
+						Bucketlist.LOGGER.info("Merged {} variants from {} into {}", found.variants.size(), old, file);
+					}
 					data.oldFiles.put(name, hash);
-					Bucketlist.LOGGER.info("Merged {} variants from {} into {}", found.variants.size(), old, file);
 				} catch (NoSuchFileException e) {
 					// nothing to merge
 				} catch (DamagedException e) {
@@ -154,8 +156,20 @@ final class SaveFile {
 
 	private List<Path> findOldFiles() throws IOException {
 		List<Path> found = new ArrayList<>();
-		for (String name : key.oldFiles()) {
-			found.add(file.resolveSibling(name));
+		if (key.anyCase()) {
+			try (DirectoryStream<Path> all = Files.newDirectoryStream(file.getParent())) {
+				for (Path path : all) {
+					if (key.oldFiles().stream().anyMatch(path.getFileName().toString()::equalsIgnoreCase)) {
+						found.add(path);
+					}
+				}
+			} catch (NoSuchFileException e) {
+				// nothing was ever saved
+			} catch (DirectoryIteratorException e) {
+				throw e.getCause();
+			}
+		} else {
+			key.oldFiles().forEach(name -> found.add(file.resolveSibling(name)));
 		}
 		found.remove(file);
 		return found;

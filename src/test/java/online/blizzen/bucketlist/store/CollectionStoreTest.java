@@ -21,13 +21,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollectionStoreTest {
 
-	private static final ServerKey SERVER = ServerKey.multiplayer("example.com");
+	private static final ServerKey SERVER = server("example.com");
 
 	@TempDir
 	Path config;
 	private Path dir;
 	private Path file;
 	private CollectionStore store;
+
+	private static ServerKey server(String host) {
+		return ServerKey.multiplayer(host, host, 25565);
+	}
+
+	private static ServerKey world(String folder, String levelName) {
+		return ServerKey.singleplayer(folder, 42, levelName, 1_000_000);
+	}
 
 	@BeforeEach
 	void setUp() throws IOException {
@@ -53,9 +61,9 @@ class CollectionStoreTest {
 	@Test
 	void savesPerServer() {
 		collect(SERVER, 0, 1);
-		collect(ServerKey.multiplayer("other.net"), 256);
+		collect(server("other.net"), 256);
 		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertEquals(Set.of(256), reopen(ServerKey.multiplayer("other.net")));
+		assertEquals(Set.of(256), reopen(server("other.net")));
 	}
 
 	@Test
@@ -167,12 +175,45 @@ class CollectionStoreTest {
 	@Test
 	void everyWorldThatSharedAnOldFileGetsIt() throws IOException {
 		Files.writeString(dir.resolve("singleplayer_New_World.json"), "{ \"variants\": { \"0\": 5 } }");
-		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World", "New World")));
-		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World (1)", "New World")));
+		assertEquals(Set.of(0), reopen(world("New World", "New World")));
+		assertEquals(Set.of(0), reopen(world("New World (1)", "New World")));
 		// v0.1.0 replaced every non-Latin letter, so these shared a file as well.
 		Files.writeString(dir.resolve("singleplayer___.json"), "{ \"variants\": { \"1\": 5 } }");
-		assertEquals(Set.of(1), reopen(ServerKey.singleplayer("\u4e16\u754c", "\u4e16\u754c")));
-		assertEquals(Set.of(1), reopen(ServerKey.singleplayer("\u65e5\u672c", "\u65e5\u672c")));
+		assertEquals(Set.of(1), reopen(world("\u4e16\u754c", "\u4e16\u754c")));
+		assertEquals(Set.of(1), reopen(world("\u65e5\u672c", "\u65e5\u672c")));
+	}
+
+	@Test
+	void aNewWorldDoesNotTakeOverAnOldFile() throws IOException {
+		Path old = dir.resolve("singleplayer_New_World.json");
+		Files.writeString(old, "{ \"variants\": { \"0\": 5 } }");
+		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100)));
+		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000)));
+		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World", 8, "New World", 100_000)));
+		// Played with v0.1.0 since, perhaps in this world.
+		Files.writeString(old, "{ \"variants\": { \"0\": 5, \"1\": 6 } }");
+		assertEquals(Set.of(0, 1), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000)));
+	}
+
+	@Test
+	void findsOldServerFilesInAnyCase() throws IOException {
+		Files.writeString(dir.resolve("Play.Example.com.json"), "{ \"variants\": { \"0\": 5 } }");
+		Files.writeString(dir.resolve("PLAY.example.com_25565.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(0, 1), reopen(server("play.example.com")));
+		// But two worlds that differ in case were two files.
+		Files.writeString(dir.resolve("singleplayer_World.json"), "{ \"variants\": { \"0\": 5 } }");
+		if (!Files.exists(dir.resolve("SINGLEPLAYER_WORLD.JSON"))) {
+			assertEquals(Set.of(), reopen(world("world", "world")));
+		}
+	}
+
+	@Test
+	void realmAndLanWorldsFindTheOldFileOfTheirAddress() throws IOException {
+		Files.writeString(dir.resolve("203.0.113.7.json"), "{ \"variants\": { \"0\": 5 } }");
+		Files.writeString(dir.resolve("192.168.1.5_50123.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(0), reopen(ServerKey.realm("Our Realm", "203.0.113.7")));
+		assertEquals(Set.of(1), reopen(ServerKey.lan("Steve - World", "192.168.1.5:50123")));
+		assertEquals(Set.of(), reopen(ServerKey.lan("Alex - World", null)));
 	}
 
 	@Test
@@ -186,9 +227,9 @@ class CollectionStoreTest {
 
 	@Test
 	void doesNotStealAnotherServersFile() {
-		collect(ServerKey.multiplayer("host_1234"), 0); // file name an old "host:1234" would have used
-		assertEquals(Set.of(), reopen(ServerKey.multiplayer("host:1234")));
-		assertEquals(Set.of(0), reopen(ServerKey.multiplayer("host_1234")));
+		collect(server("host_1234"), 0); // file name an old "host:1234" would have used
+		assertEquals(Set.of(), reopen(ServerKey.multiplayer("host:1234", "host", 1234)));
+		assertEquals(Set.of(0), reopen(server("host_1234")));
 	}
 
 	@Test

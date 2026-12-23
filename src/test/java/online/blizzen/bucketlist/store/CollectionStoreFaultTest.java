@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Tries to lose progress: kills the game at, or fails, every single file operation. */
 class CollectionStoreFaultTest {
 
-	private static final ServerKey SERVER = ServerKey.multiplayer("example.com");
+	private static final ServerKey SERVER = server("example.com");
 	/** 256 valid variants: small kobs. */
 	private static final Set<Integer> MONTHS = IntStream.range(0, 256)
 			.mapToObj(i -> (i / 16) << 16 | (i % 16) << 24).collect(Collectors.toUnmodifiableSet());
@@ -36,6 +36,10 @@ class CollectionStoreFaultTest {
 	private Path main;
 	private Path bak;
 	private FaultFs fs;
+
+	private static ServerKey server(String host) {
+		return ServerKey.multiplayer(host, host, 25565);
+	}
 
 	@BeforeEach
 	void setUp() throws IOException {
@@ -223,7 +227,7 @@ class CollectionStoreFaultTest {
 	/** The disk is full when the player leaves, in two places, and one is visited again. */
 	@Test
 	void savedLaterAlthoughThePlayerLeft() throws IOException {
-		ServerKey other = ServerKey.multiplayer("other.net");
+		ServerKey other = server("other.net");
 		Files.writeString(main, json(2, MONTHS));
 		fs.broken = (op, p) -> op.equals("write");
 		CollectionStore store = new CollectionStore(fs.wrap(config));

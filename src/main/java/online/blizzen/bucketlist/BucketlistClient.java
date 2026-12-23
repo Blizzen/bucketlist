@@ -11,10 +11,12 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.network.ServerAddress;
 import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.SaveProperties;
 import online.blizzen.bucketlist.detect.CollectionScanner;
 import online.blizzen.bucketlist.store.CollectionStore;
 import online.blizzen.bucketlist.store.ServerKey;
@@ -111,23 +113,34 @@ public class BucketlistClient implements ClientModInitializer {
 	}
 
 	private static ServerKey serverKey(MinecraftClient client) {
+		// After a transfer to another server this is still the entry the player chose: to them, a
+		// network is one place.
 		ServerInfo info = client.getCurrentServerEntry();
 		if (info != null) {
 			if (info.isRealm()) {
-				return ServerKey.realm(info.name);
+				return ServerKey.realm(info.name, info.address);
 			}
 			if (info.isLocal()) {
-				return ServerKey.lan(info.name);
+				return ServerKey.lan(info.name, info.address);
 			}
 			if (info.address != null && !info.address.isBlank()) {
-				return ServerKey.multiplayer(info.address);
+				return serverKey(info.address);
 			}
 		}
 		if (client.getServer() != null) {
 			Path world = client.getServer().getSavePath(WorldSavePath.ROOT).toAbsolutePath().normalize();
-			return ServerKey.singleplayer(world.getFileName().toString(),
-					client.getServer().getSaveProperties().getLevelName());
+			SaveProperties save = client.getServer().getSaveProperties();
+			return ServerKey.singleplayer(world.getFileName().toString(), save.getGeneratorOptions().getSeed(),
+					save.getLevelName(), save.getMainWorldProperties().getTime());
 		}
-		return ServerKey.multiplayer("unknown");
+		return serverKey("unknown");
+	}
+
+	static ServerKey serverKey(String address) {
+		String typed = address.trim();
+		ServerAddress parsed = ServerAddress.parse(typed);
+		return ServerAddress.isValid(typed)
+				? ServerKey.multiplayer(address, parsed.getAddress(), parsed.getPort())
+				: ServerKey.multiplayer(address, typed, 25565);
 	}
 }

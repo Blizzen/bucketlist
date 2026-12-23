@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollectionTrackerTest {
 
-	private static final ServerKey HOME = ServerKey.multiplayer("home.net");
-	private static final ServerKey AWAY = ServerKey.multiplayer("away.net");
+	private static final ServerKey HOME = server("home.net");
+	private static final ServerKey AWAY = server("away.net");
 
 	@TempDir
 	Path config;
@@ -31,6 +31,10 @@ class CollectionTrackerTest {
 	private CollectionStore store;
 	private CollectionTracker tracker;
 	private final List<Set<Integer>> announced = new ArrayList<>();
+
+	private static ServerKey server(String host) {
+		return ServerKey.multiplayer(host, host, 25565);
+	}
 
 	@BeforeEach
 	void setUp() {
@@ -76,7 +80,7 @@ class CollectionTrackerTest {
 	void joiningTheSamePlaceAgainChangesNothing() {
 		tracker.enter(HOME);
 		tracker.tick(scan(0), 1);
-		tracker.enter(ServerKey.multiplayer("Home.net:25565"));
+		tracker.enter(ServerKey.multiplayer("Home.net:25565", "Home.net", 25565));
 		assertEquals(1, store.count());
 		assertEquals(List.of(), announced);
 		tracker.tick(scan(0), 2);
