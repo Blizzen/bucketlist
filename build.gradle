@@ -43,6 +43,7 @@ fabricApi {
 // server sent while the world was closing. The test waits for what it needs itself.
 loom.runs.named("clientGameTest") {
 	property "fabric.client.gametest.disableNetworkSynchronizer", "true"
+}
 
 check {
 	dependsOn gametestClasses
