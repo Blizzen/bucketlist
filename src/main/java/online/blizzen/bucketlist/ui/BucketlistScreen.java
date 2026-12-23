@@ -40,8 +40,8 @@ public class BucketlistScreen extends Screen {
 	private final Settings settings = BucketlistClient.settings();
 	private ScreenLayout layout = ScreenLayout.of(320, 240); // replaced by init()
 
-	private static final int VIEW_OVERVIEW = -1;
-	private static final int VIEW_NAMED = -2;
+	static final int VIEW_OVERVIEW = -1;
+	static final int VIEW_NAMED = -2;
 
 	private int selectedType = VIEW_OVERVIEW; // a type index, or one of the two views above
 	private int hoveredVariant = -1;
@@ -98,6 +98,20 @@ public class BucketlistScreen extends Screen {
 		hoveredVariant = -1;
 		drawGrid(context, mouseX, mouseY, store.collectedVariants());
 		drawPreview(context, mouseX, mouseY, store);
+	}
+
+	ScreenLayout layout() {
+		return layout;
+	}
+
+	/** The selected type's index, {@link #VIEW_OVERVIEW} or {@link #VIEW_NAMED}. */
+	int view() {
+		return selectedType;
+	}
+
+	/** The variant described beside a type's grid: the hovered one, or else the type's first. */
+	int shownVariant() {
+		return hoveredVariant >= 0 ? hoveredVariant : FishCatalog.types().get(selectedType).leaves().get(0).variant();
 	}
 
 	private void drawButton(DrawContext context, Rect r, Text label, int mouseX, int mouseY, boolean on, int onBorder) {
@@ -216,8 +230,9 @@ public class BucketlistScreen extends Screen {
 		int cell = layout.cell();
 		int inset = Math.max(1, cell / 4);
 		for (FishCatalog.Leaf leaf : FishCatalog.types().get(selectedType).leaves()) {
-			int x = layout.grid().x() + leaf.patternColor() * cell;
-			int y = layout.grid().y() + leaf.baseColor() * cell;
+			Rect r = layout.cell(leaf.baseColor(), leaf.patternColor());
+			int x = r.x();
+			int y = r.y();
 			boolean got = collected.contains(leaf.variant());
 
 			if (settings.missingOnly && got) {
@@ -234,7 +249,7 @@ public class BucketlistScreen extends Screen {
 				}
 			}
 
-			if (mouseX >= x && mouseX < x + cell && mouseY >= y && mouseY < y + cell) {
+			if (r.contains(mouseX, mouseY)) {
 				hoveredVariant = leaf.variant();
 				context.drawBorder(x, y, cell, cell, 0xFFFFFFFF);
 			}
@@ -252,8 +267,7 @@ public class BucketlistScreen extends Screen {
 		drawFitted(context, Text.literal(TropicalFishVariant.TYPE_NAMES[selectedType] + " — " + count + " / " + TYPE_MAX),
 				r.centerX(), r.y() + 5, textW, count >= TYPE_MAX ? 0x55FF55 : 0xFFFFFF);
 
-		int shown = hoveredVariant >= 0 ? hoveredVariant
-				: FishCatalog.types().get(selectedType).leaves().get(0).variant();
+		int shown = shownVariant();
 		int linesY = r.bottom() - 46;
 		fish.draw(context, shown, layout.fishInPanel(), settings.sideView, mouseX, mouseY);
 

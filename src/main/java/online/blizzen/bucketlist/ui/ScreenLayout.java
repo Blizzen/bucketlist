@@ -118,9 +118,14 @@ record ScreenLayout(boolean compact, Rect overviewButton, Rect namedButton, Rect
 				tabs, cards, named, cell, grid, panel);
 	}
 
+	/** The grid cell of a variant. */
+	Rect cell(int baseColor, int patternColor) {
+		return new Rect(grid.x + patternColor * cell, grid.y + baseColor * cell, cell, cell);
+	}
+
 	/** The part of an overview card for the fish: below the two lines of text, above the progress bar. */
 	static Rect fishInCard(Rect card) {
-		return new Rect(card.x + 2, card.y + 23, card.w - 4, card.h - 30);
+		return new Rect(card.x + 6, card.y + 23, card.w - 12, card.h - 30);
 	}
 
 	/** The part of a named row for the fish: its left end. */
