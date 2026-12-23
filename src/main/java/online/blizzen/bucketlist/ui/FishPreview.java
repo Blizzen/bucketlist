@@ -30,7 +30,7 @@ final class FishPreview {
 	/** How a fish is turned, in degrees: 180 yaw faces the viewer, 90 is broadside. */
 	record Pose(float yaw, float pitch) {
 
-		private static final List<Pose> SIDE = List.of(new Pose(90, 0));
+		private static final Pose SIDE = new Pose(90, 0);
 
 		/** The furthest a fish turns towards the mouse: 20 degrees times an arctangent. */
 		private static final float MAX_TURN = (float) (20 * Math.PI / 2);
@@ -44,7 +44,7 @@ final class FishPreview {
 		/** Turned towards the mouse just as vanilla turns the player in the inventory screen. */
 		static Pose of(Rect box, boolean side, int mouseX, int mouseY) {
 			if (side) {
-				return SIDE.get(0);
+				return SIDE;
 			}
 			return new Pose((float) (180 + 20 * Math.atan((box.x() + box.w() / 2.0 - mouseX) / 40)),
 					(float) (20 * Math.atan((box.y() + box.h() / 2.0 - mouseY) / 40)));
@@ -120,7 +120,7 @@ final class FishPreview {
 		float scale(Rect box, boolean side) {
 			float margin = Math.max(1, box.h() / 24);
 			float scale = Float.POSITIVE_INFINITY;
-			for (Pose pose : side ? Pose.SIDE : Pose.TURNING) {
+			for (Pose pose : side ? List.of(Pose.SIDE) : Pose.TURNING) {
 				Extent extent = extent(pose);
 				scale = Math.min(scale, (box.w() - 2 * margin) / extent.width());
 				scale = Math.min(scale, (box.h() - 2 * margin) / extent.height());

@@ -43,5 +43,7 @@ class FishPreviewTest {
 		float h = extent.height() * scale;
 		// Within half a pixel of the margin, which is at least one.
 		assertTrue(w <= box.w() - 1.5 && h <= box.h() - 1.5, TropicalFishVariant.TYPE_NAMES[type] + " is " + w + "x" + h + " in " + box);
+		// Broadside, it reaches from one margin to the other.
+		assertTrue(!side || w > box.w() * 0.84 || h > box.h() * 0.84, TropicalFishVariant.TYPE_NAMES[type] + " is only " + w + "x" + h + " in " + box);
 	}
 }
