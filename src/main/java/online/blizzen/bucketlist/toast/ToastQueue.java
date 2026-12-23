@@ -19,13 +19,13 @@ import java.util.List;
  *   <li>the biggest goal it completed, if any: everything, all 22 named, a type, or a row</li>
  * </ul>
  *
- * Uses vanilla {@link SystemToast} (no custom rendering), with its own toast types so that it
- * never replaces a vanilla or other mod's toast.
+ * Uses vanilla {@link SystemToast} (no custom rendering), a new one each time: updating one that
+ * is showing would keep its width, however long the new text is. The toast type is our own, so
+ * vanilla and other mods never update ours.
  */
 public final class ToastQueue {
 
-	private static final SystemToast.Type COLLECTED = new SystemToast.Type();
-	private static final SystemToast.Type COMPLETED = new SystemToast.Type();
+	private static final SystemToast.Type TYPE = new SystemToast.Type();
 
 	private ToastQueue() {}
 
@@ -43,28 +43,28 @@ public final class ToastQueue {
 			Text title = nameKey == null
 					? Text.translatable("bucketlist.toast.new_variant")
 					: Text.translatable("bucketlist.toast.named", Text.translatable(nameKey));
-			SystemToast.show(toasts, COLLECTED, title, Text.literal(TropicalFishVariant.unpack(variant).describe()));
+			SystemToast.add(toasts, TYPE, title, Text.literal(TropicalFishVariant.unpack(variant).describe()));
 		} else {
-			SystemToast.show(toasts, COLLECTED, Text.translatable("bucketlist.toast.bulk", added.size()), total);
+			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.bulk", added.size()), total);
 		}
 
 		Milestones done = Milestones.of(added, store.collectedVariants());
 		if (done.all()) {
-			SystemToast.show(toasts, COMPLETED, Text.translatable("bucketlist.toast.challenge"), total);
+			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.challenge"), total);
 		} else if (done.named()) {
-			SystemToast.show(toasts, COMPLETED, Text.translatable("bucketlist.toast.named_complete"), total);
+			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.named_complete"), total);
 		} else if (!done.types().isEmpty()) {
 			Text title = done.types().size() == 1
 					? Text.translatable("bucketlist.toast.type_complete", TropicalFishVariant.TYPE_NAMES[done.types().get(0)])
 					: Text.translatable("bucketlist.toast.types_complete", done.types().size());
-			SystemToast.show(toasts, COMPLETED, title, total);
+			SystemToast.add(toasts, TYPE, title, total);
 		} else if (!done.rows().isEmpty()) {
 			TropicalFishVariant row = done.rows().get(0);
 			Text title = done.rows().size() == 1
 					? Text.translatable("bucketlist.toast.row_complete", TropicalFishVariant.TYPE_NAMES[row.typeIndex()]
 							+ " · " + TropicalFishVariant.COLOR_NAMES[row.baseColor()])
 					: Text.translatable("bucketlist.toast.rows_complete", done.rows().size());
-			SystemToast.show(toasts, COMPLETED, title, total);
+			SystemToast.add(toasts, TYPE, title, total);
 		}
 	}
 }

@@ -14,6 +14,7 @@ import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
 import net.minecraft.screen.slot.Slot;
 import online.blizzen.bucketlist.variant.TropicalFishVariant;
 
@@ -88,7 +89,7 @@ public final class CollectionScanner {
 			if (data != null) {
 				@SuppressWarnings("deprecation") // read-only use, avoids copying the NBT
 				NbtCompound nbt = data.getNbt();
-				if (nbt.contains(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY)) {
+				if (nbt.contains(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY, NbtElement.INT_TYPE)) {
 					int variant = nbt.getInt(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY);
 					if (TropicalFishVariant.isValid(variant)) {
 						out.add(variant);

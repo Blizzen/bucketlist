@@ -10,6 +10,10 @@ import net.minecraft.entity.passive.TropicalFishEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtInt;
+import net.minecraft.nbt.NbtLong;
+import net.minecraft.nbt.NbtString;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -28,8 +32,12 @@ class CollectionScannerTest {
 	}
 
 	private static ItemStack bucket(int variant) {
+		return bucket(NbtInt.of(variant));
+	}
+
+	private static ItemStack bucket(NbtElement variant) {
 		NbtCompound nbt = new NbtCompound();
-		nbt.putInt(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY, variant);
+		nbt.put(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY, variant);
 		ItemStack stack = new ItemStack(Items.TROPICAL_FISH_BUCKET);
 		stack.set(DataComponentTypes.BUCKET_ENTITY_DATA, NbtComponent.of(nbt));
 		return stack;
@@ -70,6 +78,13 @@ class CollectionScannerTest {
 	@Test
 	void ignoresImpossibleVariants() {
 		assertEquals(Set.of(1), scan(1, shulker(bucket(2), bucket(-1), bucket(1))));
+	}
+
+	@Test
+	void ignoresVariantsThatAreNotInts() { // so does the game, and makes it a random fish
+		for (NbtElement tag : new NbtElement[] {NbtString.of("0"), NbtLong.of(1L << 32), new NbtCompound()}) {
+			assertEquals(Set.of(), scan(0, bucket(tag)));
+		}
 	}
 
 	@Test
