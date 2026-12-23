@@ -67,6 +67,16 @@ The built jar lands in `build/libs/`. `build` also runs the unit tests.
 `./gradlew runClientGameTest` starts the real client, plays through collecting fish, and leaves
 screenshots in `build/run/clientGameTest/screenshots/`.
 
+### Releasing
+
+Release the jar that CI built, never a local build, so that the release matches its source:
+
+1. Set `mod_version` in `gradle.properties`, push to `main`, and wait for that commit's Build run to pass.
+2. Download the run's `bucketlist-<version>-<commit>` artifact (GitHub keeps it for 90 days) and unzip it.
+3. `unzip -p bucketlist-<version>.jar META-INF/MANIFEST.MF` must show `Git-Commit:` with that commit and
+   no `-dirty`.
+4. Create the release with a new tag `v<version>` on exactly that commit, and attach the jar.
+
 ## License
 
 [GPL-3.0-or-later](LICENSE).
