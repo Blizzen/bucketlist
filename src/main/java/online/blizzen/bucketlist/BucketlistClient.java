@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.ServerInfo;
@@ -15,8 +16,6 @@ import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.WorldSavePath;
 import online.blizzen.bucketlist.detect.CollectionScanner;
-import online.blizzen.bucketlist.detect.Diagnostics;
-import online.blizzen.bucketlist.detect.ScanResult;
 import online.blizzen.bucketlist.store.CollectionStore;
 import online.blizzen.bucketlist.store.ServerKey;
 import online.blizzen.bucketlist.toast.ToastQueue;
@@ -24,13 +23,12 @@ import online.blizzen.bucketlist.ui.BucketlistScreen;
 import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Client entrypoint. Bucketlist watches what you collect locally, persists progress
  * per-server, and shows it in its own screen with its own toasts — all without anything on
- * the server. This class wires scan -> store -> toast; see docs/DESIGN.md.
+ * the server. This class only connects the game's events to {@link CollectionTracker}; see
+ * docs/DESIGN.md.
  */
 public class BucketlistClient implements ClientModInitializer {
 
@@ -38,17 +36,11 @@ public class BucketlistClient implements ClientModInitializer {
 
 	private static CollectionStore store;
 	private static Settings settings;
-	private final CollectionScanner scanner = new CollectionScanner();
 	private static KeyBinding openKey;
+	private final CollectionScanner scanner = new CollectionScanner();
+	private CollectionTracker tracker;
 	private int tickCounter;
-	private Path configDir;
-	private String currentServer = "unknown";
 	private ClientPlayNetworkHandler currentHandler; // the connection the open store belongs to
-
-	// Toast debounce: accumulate newly-collected variants and emit ONE coalesced toast once
-	// collection goes quiet for a scan (or the burst gets large), instead of one per scan.
-	private final List<Integer> pendingToast = new ArrayList<>();
-	private static final int TOAST_FLUSH_SIZE = 64;
 
 	/** The active per-server collection store (may be closed when not in a world). */
 	public static CollectionStore store() {
@@ -66,9 +58,11 @@ public class BucketlistClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		configDir = FabricLoader.getInstance().getConfigDir();
+		Path configDir = FabricLoader.getInstance().getConfigDir();
 		settings = Settings.load(configDir);
 		store = new CollectionStore(configDir);
+		tracker = new CollectionTracker(configDir, settings, store,
+				added -> ToastQueue.onCollected(MinecraftClient.getInstance(), added, store));
 
 		openKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
 				"key.bucketlist.open",
@@ -78,19 +72,19 @@ public class BucketlistClient implements ClientModInitializer {
 		));
 
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-			ServerKey key = serverKey(client);
-			pendingToast.clear();
-			currentServer = key.id();
 			currentHandler = handler;
-			store.open(key);
+			tracker.enter(serverKey(client));
 		});
-		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> store.close());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+			record(client, client.currentScreen); // a chest that is still open
+			tracker.leave();
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
 		// A chest can be opened and closed between two periodic scans, so look once more at what
 		// it held as it closes.
 		ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
 			if (screen instanceof HandledScreen<?>) {
-				ScreenEvents.remove(screen).register(closing -> record(client, scanner.scan(client, closing)));
+				ScreenEvents.remove(screen).register(closing -> record(client, closing));
 			}
 		});
 	}
@@ -105,58 +99,15 @@ public class BucketlistClient implements ClientModInitializer {
 		// from there when it disconnects.
 		if (currentHandler != null && client.getNetworkHandler() != currentHandler) {
 			currentHandler = null;
-			pendingToast.clear();
-			store.close();
+			tracker.leave();
 		}
-		if (client.world == null || client.player == null || !store.isOpen()) {
-			return;
-		}
-		if (++tickCounter % SCAN_INTERVAL_TICKS != 0) {
-			return;
-		}
-
-		boolean foundNew = record(client, scanner.scan(client));
-		store.saveIfDirty(); // normally a no-op; retries a failed write
-		if (!foundNew && !pendingToast.isEmpty()) {
-			// One quiet scan after a burst -> emit a single coalesced toast.
-			flushToast(client);
+		if (++tickCounter % SCAN_INTERVAL_TICKS == 0) {
+			tracker.tick(scanner.scan(client), System.currentTimeMillis());
 		}
 	}
 
-	/** Stores what a scan found. Returns true if any of it was new. */
-	private boolean record(MinecraftClient client, ScanResult scan) {
-		if (!store.isOpen()) {
-			return false;
-		}
-		long now = System.currentTimeMillis();
-		List<Integer> added = new ArrayList<>();
-		for (int variant : scan.variants()) {
-			if (store.markCollected(variant, now)) {
-				added.add(variant);
-			}
-		}
-		if (added.isEmpty()) {
-			return false;
-		}
-		store.saveIfDirty();
-		if (settings.diagnostics) {
-			Diagnostics.writeScanEvent(configDir, now, currentServer, scan, added, store.count());
-		}
-		Bucketlist.LOGGER.info("+{} new variant(s); scan found {} distinct from {} bucket stack(s); {} total",
-				added.size(), scan.variants().size(), scan.sourceStacks(), store.count());
-
-		pendingToast.addAll(added);
-		if (pendingToast.size() >= TOAST_FLUSH_SIZE) {
-			flushToast(client);
-		}
-		return true;
-	}
-
-	private void flushToast(MinecraftClient client) {
-		if (settings.toasts) {
-			ToastQueue.onCollected(client, List.copyOf(pendingToast), store);
-		}
-		pendingToast.clear();
+	private void record(MinecraftClient client, Screen screen) {
+		tracker.record(scanner.scan(client, screen), System.currentTimeMillis());
 	}
 
 	private static ServerKey serverKey(MinecraftClient client) {
