@@ -67,9 +67,30 @@ java {
 	targetCompatibility = JavaVersion.VERSION_21
 }
 
+// The commit this is built from: its full id, plus "-dirty" when tracked files differ from it or
+// src has files it doesn't know. "unknown" without git, or when this directory is not a clone.
+def gitCommit() {
+	// An explicit --git-dir keeps git from finding some other repository in a parent directory.
+	def git = { String... args ->
+		providers.exec { commandLine(['git', '--git-dir=.git', *args]) }.standardOutput.asText.get().trim()
+	}
+	try {
+		def commit = git('describe', '--always', '--dirty', '--abbrev=40', '--exclude=*')
+		def extraSources = git('ls-files', '--others', 'src')
+		return extraSources && !commit.endsWith('-dirty') ? "$commit-dirty".toString() : commit
+	} catch (Exception e) {
+		logger.warn("Can't tell which commit this is: ${e.message}")
+		return 'unknown'
+	}
+}
+
 jar {
 	def projectName = project.name
 	inputs.property "projectName", projectName
+
+	manifest {
+		attributes 'Git-Commit': gitCommit()
+	}
 
 	from("LICENSE") {
 		rename { "${it}_$projectName" }
