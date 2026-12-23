@@ -3,71 +3,88 @@ package online.blizzen.bucketlist.store;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Identity of one collection (one server or one world), and the file it lives in.
  *
  * @param id          stable, human-readable identity; also written into the save file
- * @param legacyFiles file names earlier builds used for the same place; adopted once by
- *                    {@link CollectionStore}
+ * @param oldFiles    names of the files earlier builds may have written for the same place;
+ *                    {@link SaveFile} merges them
+ * @param anyCase     whether old files are to be found whatever the case of their name
+ * @param justCreated whether the place is too new for v0.1.0 to have known it, so that an old
+ *                    file of that name belongs to others
  */
-public record ServerKey(String id, List<String> legacyFiles) {
+public record ServerKey(String id, List<String> oldFiles, boolean anyCase, boolean justCreated) {
 
-	private static final String DEFAULT_PORT = ":25565";
+	private static final int DEFAULT_PORT = 25565;
 	private static final int MAX_NAME = 80;
+	private static final int NEW_WORLD_TICKS = 20 * 60;
+	/** Windows keeps these names for devices, whatever follows the first dot. */
+	private static final Pattern DEVICE = Pattern.compile("(con|prn|aux|nul|com\\d|lpt\\d)(\\..*)?",
+			Pattern.CASE_INSENSITIVE);
 
-	/** A normal server. {@code Example.com}, {@code example.com} and {@code example.com:25565}
-	 *  are all the same place. */
-	public static ServerKey multiplayer(String address) {
-		String raw = address.trim();
-		String id = raw.toLowerCase(Locale.ROOT);
-		if (id.endsWith(DEFAULT_PORT)) {
-			String host = id.substring(0, id.length() - DEFAULT_PORT.length());
-			// Leave a bare IPv6 address such as "fe80::25565" alone.
-			if (!host.isEmpty() && (host.indexOf(':') < 0 || host.endsWith("]"))) {
-				id = host;
-			}
-		}
-		Set<String> legacy = new LinkedHashSet<>();
-		legacy.add(legacyFile(address));
-		legacy.add(legacyFile(raw));
-		legacy.add(legacyFile(id));
-		legacy.add(legacyFile(id + DEFAULT_PORT));
-		return new ServerKey(id, new ArrayList<>(legacy));
+	/** A normal server. All spellings of an address the game connects to the same way are the
+	 *  same place.
+	 *
+	 *  @param typed the address as the player entered it
+	 *  @param host  the host the game found in it, without brackets around an IPv6 address
+	 *  @param port  the port the game found in it, or the default one */
+	public static ServerKey multiplayer(String typed, String host, int port) {
+		String bracketed = host.contains(":") ? "[" + host + "]" : host;
+		String id = port == DEFAULT_PORT ? host : bracketed + ":" + port;
+		// v0.1.0 used whatever had been typed.
+		Stream<String> spellings = port == DEFAULT_PORT
+				? Stream.of(typed, host, bracketed, bracketed + ":" + port)
+				: Stream.of(typed, id);
+		return new ServerKey(id.toLowerCase(Locale.ROOT),
+				spellings.map(ServerKey::oldFile).distinct().toList(), true, false);
 	}
 
-	/** A local world, identified by its save folder: two worlds may share a display name. */
-	public static ServerKey singleplayer(String folder, String levelName) {
-		return new ServerKey("singleplayer/" + folder, List.of(legacyFile("singleplayer/" + levelName)));
+	/** A local world. Two worlds may share a display name, so it is identified by its save
+	 *  folder; and a new world can get the folder name of a deleted one, so by its seed as well.
+	 *
+	 *  @param age how long the world has existed, in ticks */
+	public static ServerKey singleplayer(String folder, long seed, String levelName, long age) {
+		// Unreleased builds after v0.1.0 went by the folder alone.
+		String withoutSeed = new ServerKey("singleplayer/" + folder, List.of(), false, false).fileName();
+		// Only a hash of the seed: players share their files, but not always their seeds.
+		return new ServerKey("singleplayer/" + folder + "/" + hash(Long.toString(seed)),
+				List.of(oldFile("singleplayer/" + levelName), withoutSeed), false, age < NEW_WORLD_TICKS);
 	}
 
-	/** Realms hand out a different address per session, so use the realm's name. */
-	public static ServerKey realm(String name) {
-		return new ServerKey("realm/" + name, List.of());
+	/** Realms hand out a different address per session, so use the realm's name. Realms with the
+	 *  same name share a file: the game does not tell them apart for us. */
+	public static ServerKey realm(String name, String address) {
+		return named("realm/" + name, address);
 	}
 
-	/** LAN worlds pick a random port each time, so use the advertised "Owner - World" name. */
-	public static ServerKey lan(String motd) {
-		return new ServerKey("lan/" + motd, List.of());
+	/** LAN worlds pick a random port each time, so use the advertised "Owner - World" name. As
+	 *  with realms, worlds with the same name share a file. */
+	public static ServerKey lan(String motd, String address) {
+		return named("lan/" + motd, address);
 	}
 
-	/** File name for this collection. Characters that are unsafe in file names become
-	 *  {@code _}, plus a short hash so that different places never share a file. */
+	private static ServerKey named(String id, String address) {
+		return new ServerKey(id, address == null ? List.of() : List.of(oldFile(address)), true, false);
+	}
+
+	/** File name for this collection. Characters that are unsafe in file names become {@code _},
+	 *  and names with a {@code _} get a short hash so that different places never share a file. */
 	public String fileName() {
-		String safe = sanitize(id);
-		if (safe.equals(id) && id.length() <= MAX_NAME) {
+		String safe = sanitize(DEVICE.matcher(id).matches() ? "_" + id : id);
+		if (safe.indexOf('_') < 0 && safe.length() <= MAX_NAME) {
 			return safe + ".json";
 		}
 		return safe.substring(0, Math.min(safe.length(), MAX_NAME)) + "-" + hash(id) + ".json";
 	}
 
-	private static String legacyFile(String key) {
+	/** The file name v0.1.0 used. */
+	private static String oldFile(String key) {
 		return sanitize(key) + ".json";
 	}
 
@@ -76,9 +93,13 @@ public record ServerKey(String id, List<String> legacyFiles) {
 	}
 
 	private static String hash(String s) {
+		return hash(s.getBytes(StandardCharsets.UTF_8), 4);
+	}
+
+	/** The first bytes of the SHA-256 of {@code content}, in hexadecimal. */
+	static String hash(byte[] content, int bytes) {
 		try {
-			byte[] digest = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-			return HexFormat.of().formatHex(digest, 0, 4);
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content), 0, bytes);
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e); // every JRE ships SHA-256
 		}

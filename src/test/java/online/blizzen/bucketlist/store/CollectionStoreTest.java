@@ -7,23 +7,35 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollectionStoreTest {
 
-	private static final ServerKey SERVER = ServerKey.multiplayer("example.com");
+	private static final ServerKey SERVER = server("example.com");
 
 	@TempDir
 	Path config;
 	private Path dir;
 	private Path file;
 	private CollectionStore store;
+
+	private static ServerKey server(String host) {
+		return ServerKey.multiplayer(host, host, 25565);
+	}
+
+	private static ServerKey world(String folder, String levelName) {
+		return ServerKey.singleplayer(folder, 42, levelName, 1_000_000);
+	}
 
 	@BeforeEach
 	void setUp() throws IOException {
@@ -49,9 +61,9 @@ class CollectionStoreTest {
 	@Test
 	void savesPerServer() {
 		collect(SERVER, 0, 1);
-		collect(ServerKey.multiplayer("other.net"), 256);
+		collect(server("other.net"), 256);
 		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertEquals(Set.of(256), reopen(ServerKey.multiplayer("other.net")));
+		assertEquals(Set.of(256), reopen(server("other.net")));
 	}
 
 	@Test
@@ -77,71 +89,156 @@ class CollectionStoreTest {
 	}
 
 	@Test
-	void truncatedFileIsKeptAndBackupRestored() throws IOException {
+	void damagedFileIsKeptAndTheBackupUsed() throws IOException {
 		collect(SERVER, 0, 1);
-		collect(SERVER, 256); // the backup now holds {0, 1}
+		store.open(SERVER);
+		store.markCollected(256, 1);
+		store.close(); // the backup now holds {0, 1}
 		String whole = Files.readString(file);
-		String broken = whole.substring(0, whole.length() / 2);
-		Files.writeString(file, broken);
-
-		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertEquals(broken, Files.readString(dir.resolve("example.com.json.corrupt")));
-		assertEquals(Set.of(0, 1), reopen(SERVER)); // restored on disk, not just in memory
-	}
-
-	@Test
-	void unreadableFileWithoutBackupIsNeverOverwritten() throws IOException {
+		byte[] notUtf8 = whole.replace("example", "ex\u00e9mple").getBytes(StandardCharsets.ISO_8859_1);
 		int n = 0;
-		for (String broken : new String[] {"", "\0\0\0\0", "{}", "not json", "[1,2]"}) {
-			Files.writeString(file, broken);
-			assertEquals(Set.of(), reopen(SERVER), broken);
-			store.markCollected(0, 1);
-			store.close();
-			Path kept = dir.resolve("example.com.json.corrupt" + (n == 0 ? "" : "-" + n));
-			assertEquals(broken, Files.readString(kept));
-			assertEquals(Set.of(0), reopen(SERVER));
-			store.close();
-			Files.deleteIfExists(dir.resolve("example.com.json.bak"));
+		for (byte[] broken : new byte[][] {whole.substring(0, whole.length() / 2).getBytes(), {}, {0, 0, 0, 0},
+				"{}".getBytes(), "not json".getBytes(), "[1,2]".getBytes(), "null".getBytes(), notUtf8}) {
+			Files.write(file, broken);
+			assertEquals(Set.of(0, 1), reopen(SERVER));
+			assertArrayEquals(broken, Files.readAllBytes(
+					dir.resolve("example.com.json.corrupt" + (n == 0 ? "" : "-" + n))));
+			assertEquals(Set.of(0, 1), reopen(SERVER)); // restored on disk, not just in memory
 			n++;
 		}
 	}
 
 	@Test
-	void failedSaveIsRetried() throws IOException {
-		store.open(SERVER);
-		store.markCollected(0, 1);
-		Path blocker = Files.createDirectory(dir.resolve("example.com.json.tmp")); // the write must fail
-		store.saveIfDirty();
-		assertFalse(Files.exists(file));
-		Files.delete(blocker);
-		store.saveIfDirty();
-		assertEquals(Set.of(0), reopen(SERVER));
-	}
-
-	@Test
-	void mergesFilesTheSameServerHadBefore() throws IOException {
-		Files.writeString(file, "{ \"variants\": { \"0\": 50 } }");
-		Path withPort = dir.resolve("example.com_25565.json");
-		Files.writeString(withPort, "{ \"variants\": { \"0\": 40, \"1\": 60 } }");
-
-		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertFalse(Files.exists(withPort));
-		assertTrue(Files.exists(dir.resolve("example.com_25565.json.migrated")));
+	void mainFileAndBackupAreMerged() throws IOException {
+		Files.writeString(file, "{ \"variants\": { \"0\": 50, \"1\": 60 } }");
+		Files.writeString(dir.resolve("example.com.json.bak"), "{ \"variants\": { \"0\": 40, \"256\": 70 } }");
+		assertEquals(Set.of(0, 1, 256), reopen(SERVER));
 		assertTrue(Files.readString(file).contains("\"0\": 40"), "keeps the earliest catch");
 	}
 
 	@Test
-	void legacyWorldFileGoesToOneWorldOnly() throws IOException {
+	void aKnownVariantKeepsItsTime() throws IOException {
+		collect(SERVER, 0);
+		store.open(SERVER);
+		assertFalse(store.markCollected(0, 5)); // the clock was set back
+		store.close();
+		assertTrue(Files.readString(file).contains("\"0\": 1000"));
+	}
+
+	@Test
+	void keepsMembersItDoesNotKnow() throws IOException {
+		Files.writeString(file, "{ \"notes\": { \"0\": \"first!\" }, \"variants\": { \"0\": 5 } }");
+		collect(SERVER, 1);
+		collect(SERVER, 256);
+		String now = Files.readString(file);
+		assertTrue(now.contains("first!") && now.contains("\"format\": 2"), now);
+	}
+
+	@Test
+	void neverWritesAFileOfANewerVersion() throws IOException {
+		for (String newer : new String[] {"{\"format\":3,\"variants\":{\"0\":5}}", "{\"format\":3,\"fish\":[0]}"}) {
+			for (String name : new String[] {"example.com.json", "example.com.json.bak"}) {
+				Files.writeString(dir.resolve(name), newer);
+				boolean readable = newer.contains("variants");
+				assertEquals(readable ? Set.of(0) : Set.of(), reopen(SERVER));
+				store.markCollected(1, 1);
+				store.stop();
+				try (Stream<Path> files = Files.list(dir)) {
+					assertEquals(List.of(dir.resolve(name)), files.toList());
+				}
+				assertEquals(newer, Files.readString(dir.resolve(name)));
+				Files.delete(dir.resolve(name));
+			}
+		}
+	}
+
+	@Test
+	void openingAnUnknownPlaceWritesNothing() throws IOException {
+		collect(SERVER);
+		assertFalse(Files.exists(file));
+	}
+
+	@Test
+	void mergesTheFilesOfV010AndLeavesThemAlone() throws IOException {
+		Files.writeString(file, "{ \"variants\": { \"0\": 50 } }");
+		Path old = dir.resolve("example.com_25565.json");
+		Files.writeString(old, "{ \"variants\": { \"0\": 40, \"1\": 60 } }");
+		assertEquals(Set.of(0, 1), reopen(SERVER));
+		assertTrue(Files.readString(file).contains("\"0\": 40"), "keeps the earliest catch");
+		assertEquals("{ \"variants\": { \"0\": 40, \"1\": 60 } }", Files.readString(old));
+
+		// Back to v0.1.0 for a while.
+		Files.writeString(old, "{ \"variants\": { \"256\": 70 } }");
+		assertEquals(Set.of(0, 1, 256), reopen(SERVER));
+	}
+
+	@Test
+	void everyWorldThatSharedAnOldFileGetsIt() throws IOException {
 		Files.writeString(dir.resolve("singleplayer_New_World.json"), "{ \"variants\": { \"0\": 5 } }");
-		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World", "New World")));
-		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", "New World")));
+		assertEquals(Set.of(0), reopen(world("New World", "New World")));
+		assertEquals(Set.of(0), reopen(world("New World (1)", "New World")));
+		// v0.1.0 replaced every non-Latin letter, so these shared a file as well.
+		Files.writeString(dir.resolve("singleplayer___.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(1), reopen(world("\u4e16\u754c", "\u4e16\u754c")));
+		assertEquals(Set.of(1), reopen(world("\u65e5\u672c", "\u65e5\u672c")));
+	}
+
+	/** Unreleased builds after v0.1.0 named a world's file after its folder alone. */
+	@Test
+	void mergesTheFileOfAnUnreleasedBuild() throws IOException {
+		Files.writeString(dir.resolve("singleplayer_New_World-99217b82.json"),
+				"{ \"server\": \"singleplayer/New World\", \"variants\": { \"0\": 5 } }");
+		assertEquals(Set.of(0), reopen(world("New World", "Renamed since")));
+		assertEquals(Set.of(), reopen(world("New World (1)", "New World")));
+	}
+
+	@Test
+	void aNewWorldDoesNotTakeOverAnOldFile() throws IOException {
+		Path old = dir.resolve("singleplayer_New_World.json");
+		Files.writeString(old, "{ \"variants\": { \"0\": 5 } }");
+		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100)));
+		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000)));
+		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World", 8, "New World", 100_000)));
+		// Played with v0.1.0 since, perhaps in this world.
+		Files.writeString(old, "{ \"variants\": { \"0\": 5, \"1\": 6 } }");
+		assertEquals(Set.of(0, 1), reopen(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000)));
+	}
+
+	@Test
+	void findsOldServerFilesInAnyCase() throws IOException {
+		Files.writeString(dir.resolve("Play.Example.com.json"), "{ \"variants\": { \"0\": 5 } }");
+		Files.writeString(dir.resolve("PLAY.example.com_25565.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(0, 1), reopen(server("play.example.com")));
+		// But two worlds that differ in case were two files.
+		Files.writeString(dir.resolve("singleplayer_World.json"), "{ \"variants\": { \"0\": 5 } }");
+		if (!Files.exists(dir.resolve("SINGLEPLAYER_WORLD.JSON"))) {
+			assertEquals(Set.of(), reopen(world("world", "world")));
+		}
+	}
+
+	@Test
+	void realmAndLanWorldsFindTheOldFileOfTheirAddress() throws IOException {
+		Files.writeString(dir.resolve("203.0.113.7.json"), "{ \"variants\": { \"0\": 5 } }");
+		Files.writeString(dir.resolve("192.168.1.5_50123.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(0), reopen(ServerKey.realm("Our Realm", "203.0.113.7")));
+		assertEquals(Set.of(1), reopen(ServerKey.lan("Steve - World", "192.168.1.5:50123")));
+		assertEquals(Set.of(), reopen(ServerKey.lan("Alex - World", null)));
+	}
+
+	@Test
+	void damagedOldFileIsIgnored() throws IOException {
+		Path old = dir.resolve("example.com_25565.json");
+		Files.writeString(old, "{");
+		collect(SERVER, 0);
+		assertEquals(Set.of(0), reopen(SERVER));
+		assertEquals("{", Files.readString(old));
 	}
 
 	@Test
 	void doesNotStealAnotherServersFile() {
-		collect(ServerKey.multiplayer("host_1234"), 0); // file name an old "host:1234" would have used
-		assertEquals(Set.of(), reopen(ServerKey.multiplayer("host:1234")));
-		assertEquals(Set.of(0), reopen(ServerKey.multiplayer("host_1234")));
+		collect(server("host_1234"), 0); // file name an old "host:1234" would have used
+		assertEquals(Set.of(), reopen(ServerKey.multiplayer("host:1234", "host", 1234)));
+		assertEquals(Set.of(0), reopen(server("host_1234")));
 	}
 
 	@Test

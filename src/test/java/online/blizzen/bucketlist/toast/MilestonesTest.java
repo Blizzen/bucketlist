@@ -5,8 +5,11 @@ import online.blizzen.bucketlist.variant.NamedVarieties;
 import online.blizzen.bucketlist.variant.TropicalFishVariant;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,5 +66,33 @@ class MilestonesTest {
 		assertTrue(Milestones.of(List.of(0), all).all());
 		all.remove(1);
 		assertFalse(Milestones.of(List.of(0), all).all());
+	}
+
+	@Test
+	void everyGoalIsReportedOnceWhateverTheOrder() {
+		List<Integer> all = new ArrayList<>();
+		FishCatalog.types().forEach(t -> t.leaves().forEach(l -> all.add(l.variant())));
+		Random random = new Random(1);
+		for (int run = 0; run < 10; run++) {
+			Collections.shuffle(all, random);
+			Set<Integer> collected = new HashSet<>();
+			List<Object> reported = new ArrayList<>();
+			for (int i = 0; i < all.size(); ) {
+				List<Integer> batch = all.subList(i, Math.min(all.size(), i + 1 + random.nextInt(80)));
+				i += batch.size();
+				collected.addAll(batch);
+				Milestones m = Milestones.of(batch, collected);
+				reported.addAll(m.rows());
+				reported.addAll(m.types());
+				if (m.named()) {
+					reported.add("named");
+				}
+				if (m.all()) {
+					reported.add("all");
+				}
+			}
+			assertEquals(Set.copyOf(reported).size(), reported.size());
+			assertTrue(reported.containsAll(List.of(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "named", "all")));
+		}
 	}
 }

@@ -35,7 +35,8 @@ advancements at all.
 ```
 online.blizzen.bucketlist
   Bucketlist            constants (MOD_ID, LOGGER)
-  BucketlistClient      ClientModInitializer: keybind + tick hook; store lifecycle; scan→store→toast
+  BucketlistClient      ClientModInitializer: keybind, game events, which place we are in
+  CollectionTracker     scan→store→toast: saves finds at once, announces them in batches
   Settings              config/bucketlist.json
   variant/
     TropicalFishVariant pack/unpack the variant int; type indexing; names; describe()
@@ -47,9 +48,11 @@ online.blizzen.bucketlist
     ScanResult
     Diagnostics         JSONL scan events for debugging (off by default)
   store/
-    CollectionStore     per-server JSON persistence, live counts
+    CollectionStore     the active collection and its counts; places still to be saved
+    SaveFile            one place on disk: merges its files, saves, retries
+    SaveData            the content of a save file, and how two are merged
     ServerKey           which server/world this is, and its file name
-    JsonFiles           atomic writes; sets unreadable files aside
+    JsonFiles           atomic, flushed writes; tells damaged files from unreadable ones
   toast/
     Milestones          which rows/types/goals a batch of finds completed
     ToastQueue          tiered + coalesced toast feedback (vanilla SystemToast)
@@ -60,8 +63,8 @@ online.blizzen.bucketlist
 
 Data flow, once a second and whenever a container screen closes (so a chest opened for less
 than a second still counts):
-`CollectionScanner.scan()` → `ScanResult` → `CollectionStore` records newly-collected
-variants → debounced `ToastQueue` emits feedback → `BucketlistScreen` renders `FishCatalog`
+`CollectionScanner.scan()` → `ScanResult` → `CollectionTracker` records newly-collected
+variants in the `CollectionStore` → once a scan finds nothing new, `ToastQueue` announces them → `BucketlistScreen` renders `FishCatalog`
 against the store's collected set.
 
 Everything runs on the client thread. Fabric may raise the `DISCONNECT` event on the network
@@ -73,18 +76,40 @@ store).
 
 | Where you are | Identity | Why |
 | --- | --- | --- |
-| Multiplayer | lower-case address without the default port | `Example.com` and `example.com:25565` are one server. |
-| Singleplayer | save **folder** | Two worlds can share a display name. |
+| Multiplayer | host and port as the game parses them, lower-case, without the default port | `Example.com` and `example.com:25565` are one server. |
+| Singleplayer | save **folder** + short hash of the seed | Two worlds can share a display name, and a new world can reuse a deleted world's folder name. |
 | Realm | realm name | A realm's address changes between sessions. |
 | LAN | advertised "Owner - World" name | The port is random each time. |
 
 The file is `config/bucketlist/<identity>.json`. When the identity has characters that are not
 safe in a file name they become `_` and a short hash is added, so two places never share a file.
-Files from earlier builds (which used the raw address or the world's display name) are merged in
-the first time that place is opened and renamed to `*.migrated`.
 
-Saving writes a temporary file and swaps it in, after copying the previous version to `.bak`. A
-file that cannot be read is renamed to `.corrupt` and the backup is loaded instead.
+Accepted limits: realms or LAN worlds with the same name share a file, because the game tells the
+mod nothing better. When a server transfers the player to another one, the entry they chose in the
+server list keeps counting: a network is one place.
+
+### Saving
+
+A collection only grows and every entry has a first-caught time, so files of one place can always
+be **merged** (all variants, earliest time) and the mod never has to choose between them:
+
+- **Reading** merges the file and its `.bak`, and happens again before every write, so two clients
+  on one game folder keep each other's catches.
+- **Damaged** content is set aside as `.corrupt`. A file that merely cannot be read right now (a
+  lock, permissions) is left alone and never written over; catches wait in memory.
+- **Writing** flushes a temporary file to disk, renames the current file to `.bak`, and renames the
+  temporary file into place. The backup is not a fresh copy, so a power cut cannot hit both.
+- **Whatever fails is retried** every second, also after leaving the place, and once more when the
+  game stops.
+- **Files of v0.1.0** (named after the raw address or the world's display name) are merged into the
+  new file and left as they are, so going back to v0.1.0 works. The new file remembers their hash,
+  to merge them again only if they change. v0.1.0 gave worlds of the same name one file, so all of
+  them get it, except a world less than a minute old.
+- **Format.** `"format": 2`; v0.1.0 wrote none. Unknown members are kept. A file with a higher
+  format is shown but never written.
+
+All of this runs on the client thread. With a full collection (100 KB) a save took about 8 ms on
+the development machine, and 25 ms the first time.
 
 ### The fish collection (mirrors AntoninHuaut/TropicalFish), generated in code
 
@@ -102,7 +127,7 @@ and one tab per type; "collected" is read from the per-server store. No JSON, no
 - Collection screen: overview, tabs, color grid, Named checklist, live fish.
 
 **v0.2.0:**
-- Save files that survive crashes and damage, and one identity per place (§3 "Which file").
+- Save files that survive crashes and damage, and one identity per place (§3).
 - Fish in bundles and in chests opened for less than a second.
 - Toasts for named varieties, completed rows and completed types.
 - The whole screen fits every GUI scale and remembers its two view toggles.
