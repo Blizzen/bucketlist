@@ -35,8 +35,10 @@ final class FishPreview {
 		/** The furthest a fish turns towards the mouse: 20 degrees times an arctangent. */
 		private static final float MAX_TURN = (float) (20 * Math.PI / 2);
 
-		/** The poses that need the most room: from looking down to looking up, facing the viewer and
-		 *  turned aside. Swimming swings the tail out a bit further, which 8 more degrees cover. */
+		// The poses that need the most room, for a fish that is broadside and for one that turns towards
+		// the mouse: from looking down to looking up, facing the viewer and turned aside. A swimming
+		// fish sways by another 4.3 degrees; with its swinging tail that takes as much room as 8.
+		private static final List<Pose> BROADSIDE = List.of(SIDE, new Pose(90 + 4.3F, 0));
 		private static final List<Pose> TURNING = IntStream.rangeClosed(-4, 4).boxed()
 				.flatMap(step -> Stream.of(180.0F, 180 + MAX_TURN + 8).map(yaw -> new Pose(yaw, step / 4.0F * MAX_TURN)))
 				.toList();
@@ -120,7 +122,7 @@ final class FishPreview {
 		float scale(Rect box, boolean side) {
 			float margin = Math.max(1, box.h() / 24);
 			float scale = Float.POSITIVE_INFINITY;
-			for (Pose pose : side ? List.of(Pose.SIDE) : Pose.TURNING) {
+			for (Pose pose : side ? Pose.BROADSIDE : Pose.TURNING) {
 				Extent extent = extent(pose);
 				scale = Math.min(scale, (box.w() - 2 * margin) / extent.width());
 				scale = Math.min(scale, (box.h() - 2 * margin) / extent.height());
