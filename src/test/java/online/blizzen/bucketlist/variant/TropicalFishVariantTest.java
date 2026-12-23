@@ -19,12 +19,15 @@ class TropicalFishVariantTest {
 	@Test
 	void everyVariantRoundTripsAndIsValid() {
 		int valid = 0;
+		int type = 0;
 		for (int size = 0; size < 2; size++) {
-			for (int pattern = 0; pattern < 6; pattern++) {
+			for (int pattern = 0; pattern < 6; pattern++, type++) {
 				for (int base = 0; base < 16; base++) {
 					for (int pc = 0; pc < 16; pc++) {
 						TropicalFishVariant v = new TropicalFishVariant(size, pattern, base, pc);
 						assertEquals(v, TropicalFishVariant.unpack(v.pack()));
+						assertEquals(v, TropicalFishVariant.of(type, base, pc));
+						assertEquals(type, v.typeIndex());
 						assertTrue(TropicalFishVariant.isValid(v.pack()));
 						valid++;
 					}
@@ -41,11 +44,5 @@ class TropicalFishVariantTest {
 		assertFalse(TropicalFishVariant.isValid(16 << 16));
 		assertFalse(TropicalFishVariant.isValid(16 << 24));
 		assertFalse(TropicalFishVariant.isValid(-1));
-	}
-
-	@Test
-	void describes() {
-		assertEquals("Flopper · Red / White", new TropicalFishVariant(1, 0, 14, 0).describe());
-		assertEquals("Variant #2", TropicalFishVariant.unpack(2).describe());
 	}
 }

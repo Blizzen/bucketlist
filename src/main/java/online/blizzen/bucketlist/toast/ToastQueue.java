@@ -34,37 +34,50 @@ public final class ToastQueue {
 		if (added.isEmpty()) {
 			return;
 		}
-		ToastManager toasts = client.getToastManager();
 		Text total = Text.translatable("bucketlist.progress.global", store.count(), TropicalFishVariant.TOTAL);
 
 		if (added.size() == 1) {
 			int variant = added.get(0);
+			TropicalFishVariant fish = TropicalFishVariant.unpack(variant);
 			String nameKey = NamedVarieties.nameKey(variant);
 			Text title = nameKey == null
 					? Text.translatable("bucketlist.toast.new_variant")
 					: Text.translatable("bucketlist.toast.named", Text.translatable(nameKey));
-			SystemToast.add(toasts, TYPE, title, Text.literal(TropicalFishVariant.unpack(variant).describe()));
+			show(client, title, Text.translatable("bucketlist.toast.variant",
+					TropicalFishVariant.typeName(fish.typeIndex()), TropicalFishVariant.colorName(fish.baseColor()),
+					TropicalFishVariant.colorName(fish.patternColor())));
 		} else {
-			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.bulk", added.size()), total);
+			show(client, Text.translatable("bucketlist.toast.bulk", added.size()), total);
 		}
 
 		Milestones done = Milestones.of(added, store.collectedVariants());
 		if (done.all()) {
-			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.challenge"), total);
+			show(client, Text.translatable("bucketlist.toast.challenge"), total);
 		} else if (done.named()) {
-			SystemToast.add(toasts, TYPE, Text.translatable("bucketlist.toast.named_complete"), total);
+			show(client, Text.translatable("bucketlist.toast.named_complete"), total);
 		} else if (!done.types().isEmpty()) {
 			Text title = done.types().size() == 1
-					? Text.translatable("bucketlist.toast.type_complete", TropicalFishVariant.TYPE_NAMES[done.types().get(0)])
+					? Text.translatable("bucketlist.toast.type_complete", TropicalFishVariant.typeName(done.types().get(0)))
 					: Text.translatable("bucketlist.toast.types_complete", done.types().size());
-			SystemToast.add(toasts, TYPE, title, total);
+			show(client, title, total);
 		} else if (!done.rows().isEmpty()) {
 			TropicalFishVariant row = done.rows().get(0);
 			Text title = done.rows().size() == 1
-					? Text.translatable("bucketlist.toast.row_complete", TropicalFishVariant.TYPE_NAMES[row.typeIndex()]
-							+ " · " + TropicalFishVariant.COLOR_NAMES[row.baseColor()])
+					? Text.translatable("bucketlist.toast.row_complete", TropicalFishVariant.typeName(row.typeIndex()),
+							TropicalFishVariant.colorName(row.baseColor()))
 					: Text.translatable("bucketlist.toast.rows_complete", done.rows().size());
-			SystemToast.add(toasts, TYPE, title, total);
+			show(client, title, total);
+		}
+	}
+
+	private static void show(MinecraftClient client, Text title, Text line) {
+		ToastManager toasts = client.getToastManager();
+		// A toast is as wide as its text plus 30. In some languages the names are too long for a small
+		// window; vanilla's other kind of toast wraps the line.
+		if (client.textRenderer.getWidth(line) + 30 > client.getWindow().getScaledWidth()) {
+			toasts.add(SystemToast.create(client, TYPE, title, line));
+		} else {
+			SystemToast.add(toasts, TYPE, title, line);
 		}
 	}
 }

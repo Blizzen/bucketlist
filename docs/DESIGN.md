@@ -39,7 +39,7 @@ online.blizzen.bucketlist
   CollectionTracker     scan→store→toast: saves finds at once, announces them in batches
   Settings              config/bucketlist.json
   variant/
-    TropicalFishVariant pack/unpack the variant int; type indexing; names; describe()
+    TropicalFishVariant pack/unpack the variant int; type indexing; vanilla's type and color names
     NamedVarieties      the 22 named varieties (from TropicalFishEntity.COMMON_VARIANTS)
   fish/
     FishCatalog         the 3072-variant collection, BUILT IN CODE (12 types × 16 × 16)
@@ -57,7 +57,8 @@ online.blizzen.bucketlist
     Milestones          which rows/types/goals a batch of finds completed
     ToastQueue          tiered + coalesced toast feedback (vanilla SystemToast)
   ui/
-    BucketlistScreen    overview, Named checklist, tabs, color grid and live fish (renders FishCatalog)
+    BucketlistScreen    overview, Named checklist, tabs, color grid and preview panel (renders FishCatalog)
+    FishPreview         draws the live fish: the one place that renders an entity
     ScreenLayout        positions for a given window size, down to 320×240
 ```
 
@@ -130,6 +131,7 @@ and one tab per type; "collected" is read from the per-server store. No JSON, no
 - Save files that survive crashes and damage, and one identity per place (§3).
 - Fish in bundles and in chests opened for less than a second.
 - Toasts for named varieties, completed rows and completed types.
+- Type and color names in the player's language.
 - The whole screen fits every GUI scale and remembers its two view toggles.
 - Settings file.
 
@@ -152,6 +154,10 @@ and one tab per type; "collected" is read from the per-server store. No JSON, no
 - **Small windows.** 1080p at the default GUI scale is only 480×270 scaled pixels, and the
   minimum is 320×240. All positions come from `ScreenLayout`, whose test checks every size from
   320×240 to 1000×600 for overflow and overlap.
+- **Names are vanilla's.** Types, colors and named varieties are shown through the game's own
+  translation keys, so they follow the player's language; the sentences around them are in
+  `en_us.json`. Names can be much longer than in English: the screen scales them down to fit, and the
+  second line of a toast wraps if it would not fit the window.
 - **Item data is untrusted.** It comes from the server, so variants outside the 3,072 are ignored
   and nested containers are read to a fixed depth.
 - **No required files; no data files at all.** The mod writes only its own settings +
@@ -179,8 +185,9 @@ All three were confirmed by reading `net.minecraft.entity.passive.TropicalFishEn
   `"BucketVariantTag"` (`copyDataToStack`, `BUCKET_VARIANT_TAG_KEY`).
 - **Type ordering** ✅ — `Variety` enum is KOB,SUNSTREAK,SNOOPER,DASHER,BRINELY,SPOTTY
   (SMALL 0–5), then FLOPPER,STRIPEY,GLITTER,BLOCKFISH,BETTY,CLAYFISH (LARGE 0–5) — exactly
-  the `TYPES[]` order with `typeIndex = size*6 + pattern`.
+  the order of `typeIndex = size*6 + pattern`.
 - **The 22 named varieties** ✅ — `COMMON_VARIANTS` gives the exact set; baked into
   `online.blizzen.bucketlist.variant.NamedVarieties`.
 
-`VanillaParityTest` keeps all three checked against the game on every build.
+`VanillaParityTest` keeps all three checked against the game on every build, and that the game has
+every name the mod asks it for.
