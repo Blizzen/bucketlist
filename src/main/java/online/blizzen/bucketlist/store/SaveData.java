@@ -68,7 +68,7 @@ final class SaveData {
 		if (e == null) {
 			return 0;
 		}
-		return e instanceof JsonPrimitive p && p.isNumber() ? p.getAsDouble() : Double.POSITIVE_INFINITY;
+		return e instanceof JsonPrimitive p && p.isNumber() ? p.getAsDouble() : 0;
 	}
 
 	/** The number in {@code e}, or 0 if it is missing or something else. */
@@ -124,18 +124,16 @@ final class SaveData {
 		return true;
 	}
 
-	/** Takes in all of {@code other}. Where only one of the two can be kept, this one's stays. */
+	/** Takes in all of {@code other}. Where only one of the two can be kept, it is the other's: two
+	 *  clients that noted different hashes of an old file thus agree on what is in the save file
+	 *  instead of writing theirs in turns. */
 	void merge(SaveData other) {
 		other.variants.forEach(this::add);
-		other.oldFiles.forEach(oldFiles::putIfAbsent);
-		other.others.entrySet().stream().filter(e -> !others.has(e.getKey()))
-				.forEach(e -> others.add(e.getKey(), e.getValue()));
+		oldFiles.putAll(other.oldFiles);
+		other.others.entrySet().forEach(e -> others.add(e.getKey(), e.getValue()));
 	}
 
-	/** Whether {@code other}, which includes all of this, has nothing more. A different hash of an
-	 *  old file does not count: two clients that know different ones would take turns writing
-	 *  theirs for ever. The next start then merges that file once more, which changes nothing. */
-	boolean hasAllOf(SaveData other) {
-		return variants.equals(other.variants) && oldFiles.keySet().containsAll(other.oldFiles.keySet());
+	boolean sameProgress(SaveData other) {
+		return variants.equals(other.variants) && oldFiles.equals(other.oldFiles);
 	}
 }

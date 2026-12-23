@@ -97,7 +97,8 @@ be **merged** (all variants, earliest time) and the mod never has to choose betw
 - **Reading** merges the file and its `.bak`, and happens again before every write, so two clients
   on one game folder keep each other's catches. If both save in the same instant, one can still
   replace the other's file, so each looks again until a second later and repeats a save that is
-  gone. A catch is lost only if the client that made it stops before that.
+  gone. A catch can still be lost if its client stops before that, or if the other one's disk
+  stalls for a second in the middle of saving.
 - **Damaged** content is set aside as `.corrupt`. A file that merely cannot be read right now (a
   lock, permissions) is left alone and never written over; catches wait in memory.
 - **Writing** flushes a temporary file to disk, renames the current file to `.bak`, and renames the
