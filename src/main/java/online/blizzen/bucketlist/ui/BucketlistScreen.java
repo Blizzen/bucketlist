@@ -152,9 +152,7 @@ public class BucketlistScreen extends Screen {
 			// Big centered representative fish (the type's iconic colours).
 			int variant = new TropicalFishVariant(i / TropicalFishVariant.PATTERNS, i % TropicalFishVariant.PATTERNS,
 					REP_BASE[i], REP_PATTERN[i]).pack();
-			Rect box = ScreenLayout.fishInCard(r);
-			int size = Math.min(70, box.h() * 5 / 3);
-			fish.draw(context, variant, box, size, settings.sideView, mouseX, mouseY);
+			fish.draw(context, variant, ScreenLayout.fishInCard(r), settings.sideView, mouseX, mouseY);
 
 			drawProgressBar(context, r.x() + 6, r.bottom() - 6, r.w() - 12, count);
 		}
@@ -175,7 +173,7 @@ public class BucketlistScreen extends Screen {
 
 			// Always broadside: a row is too low for a fish that turns towards the mouse.
 			Rect box = ScreenLayout.fishInRow(r);
-			fish.draw(context, variant, box, box.w(), true, mouseX, mouseY);
+			fish.draw(context, variant, box, true, mouseX, mouseY);
 
 			Text name = Text.translatable(NamedVarieties.nameKey(variant));
 			int nameColor = got ? 0x55FF55 : 0xFFD700;
@@ -257,7 +255,7 @@ public class BucketlistScreen extends Screen {
 		int shown = hoveredVariant >= 0 ? hoveredVariant
 				: FishCatalog.types().get(selectedType).leaves().get(0).variant();
 		int linesY = r.bottom() - 46;
-		fish.draw(context, shown, layout.fishInPanel(), 80, settings.sideView, mouseX, mouseY);
+		fish.draw(context, shown, layout.fishInPanel(), settings.sideView, mouseX, mouseY);
 
 		TropicalFishVariant tv = TropicalFishVariant.unpack(shown);
 		String nameKey = NamedVarieties.nameKey(shown);
