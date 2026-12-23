@@ -1,6 +1,8 @@
 package online.blizzen.bucketlist.variant;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -14,42 +16,57 @@ import java.util.Set;
  */
 public final class NamedVarieties {
 
+	/**
+	 * One named variety: its packed variant int and its English display name (hard-coded here,
+	 * not looked up from the game's translations).
+	 */
+	public record Named(int variant, String name) {}
+
+	/** The 22 named varieties, in vanilla {@code COMMON_VARIANTS} order. */
+	public static final List<Named> LIST;
+
 	/** Packed variant ints of the 22 named varieties. */
 	public static final Set<Integer> PACKED;
 
 	static {
-		Set<Integer> s = new HashSet<>();
-		s.add(p(1, 1, 1, 7));   // stripey  / orange / gray
-		s.add(p(1, 0, 7, 7));   // flopper  / gray   / gray
-		s.add(p(1, 0, 7, 11));  // flopper  / gray   / blue
-		s.add(p(1, 5, 0, 7));   // clayfish / white  / gray
-		s.add(p(0, 1, 11, 7));  // sunstreak/ blue   / gray
-		s.add(p(0, 0, 1, 0));   // kob      / orange / white
-		s.add(p(0, 5, 6, 3));   // spotty   / pink   / light_blue
-		s.add(p(1, 3, 10, 4));  // blockfish/ purple / yellow
-		s.add(p(1, 5, 0, 14));  // clayfish / white  / red
-		s.add(p(0, 5, 0, 4));   // spotty   / white  / yellow
-		s.add(p(1, 2, 0, 7));   // glitter  / white  / gray
-		s.add(p(1, 5, 0, 1));   // clayfish / white  / orange
-		s.add(p(0, 3, 9, 6));   // dasher   / cyan   / pink
-		s.add(p(0, 4, 5, 3));   // brinely  / lime   / light_blue
-		s.add(p(1, 4, 14, 0));  // betty    / red    / white
-		s.add(p(0, 2, 7, 14));  // snooper  / gray   / red
-		s.add(p(1, 3, 14, 0));  // blockfish/ red    / white
-		s.add(p(1, 0, 0, 4));   // flopper  / white  / yellow
-		s.add(p(0, 0, 14, 0));  // kob      / red    / white
-		s.add(p(0, 1, 7, 0));   // sunstreak/ gray   / white
-		s.add(p(0, 3, 9, 4));   // dasher   / cyan   / yellow
-		s.add(p(1, 0, 4, 4));   // flopper  / yellow / yellow
-		PACKED = Set.copyOf(s);
+		List<Named> list = new ArrayList<>();
+		list.add(n(1, 1, 1, 7, "Anemone"));                 // stripey  / orange / gray
+		list.add(n(1, 0, 7, 7, "Black Tang"));              // flopper  / gray   / gray
+		list.add(n(1, 0, 7, 11, "Blue Tang"));              // flopper  / gray   / blue
+		list.add(n(1, 5, 0, 7, "Butterflyfish"));           // clayfish / white  / gray
+		list.add(n(0, 1, 11, 7, "Cichlid"));                // sunstreak/ blue   / gray
+		list.add(n(0, 0, 1, 0, "Clownfish"));               // kob      / orange / white
+		list.add(n(0, 5, 6, 3, "Cotton Candy Betta"));      // spotty   / pink   / light_blue
+		list.add(n(1, 3, 10, 4, "Dottyback"));              // blockfish/ purple / yellow
+		list.add(n(1, 5, 0, 14, "Emperor Red Snapper"));    // clayfish / white  / red
+		list.add(n(0, 5, 0, 4, "Goatfish"));                // spotty   / white  / yellow
+		list.add(n(1, 2, 0, 7, "Moorish Idol"));            // glitter  / white  / gray
+		list.add(n(1, 5, 0, 1, "Ornate Butterflyfish"));    // clayfish / white  / orange
+		list.add(n(0, 3, 9, 6, "Parrotfish"));              // dasher   / cyan   / pink
+		list.add(n(0, 4, 5, 3, "Queen Angelfish"));         // brinely  / lime   / light_blue
+		list.add(n(1, 4, 14, 0, "Red Cichlid"));            // betty    / red    / white
+		list.add(n(0, 2, 7, 14, "Red Lipped Blenny"));      // snooper  / gray   / red
+		list.add(n(1, 3, 14, 0, "Red Snapper"));            // blockfish/ red    / white
+		list.add(n(1, 0, 0, 4, "Threadfin"));               // flopper  / white  / yellow
+		list.add(n(0, 0, 14, 0, "Tomato Clownfish"));       // kob      / red    / white
+		list.add(n(0, 1, 7, 0, "Triggerfish"));             // sunstreak/ gray   / white
+		list.add(n(0, 3, 9, 4, "Yellowtail Parrotfish"));   // dasher   / cyan   / yellow
+		list.add(n(1, 0, 4, 4, "Yellow Tang"));             // flopper  / yellow / yellow
+		LIST = List.copyOf(list);
+
+		Set<Integer> set = new HashSet<>();
+		for (Named named : list) {
+			set.add(named.variant());
+		}
+		PACKED = Set.copyOf(set);
 	}
 
-	private static int p(int size, int pattern, int base, int patternColor) {
-		return new TropicalFishVariant(size, pattern, base, patternColor).pack();
+	private static Named n(int size, int pattern, int base, int patternColor, String name) {
+		return new Named(new TropicalFishVariant(size, pattern, base, patternColor).pack(), name);
 	}
 
 	public static int total() {
-		return PACKED.size(); // 22
+		return LIST.size(); // 22
 	}
 
 	public static boolean isNamed(int packedVariant) {
