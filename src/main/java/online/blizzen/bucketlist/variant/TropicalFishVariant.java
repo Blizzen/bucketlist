@@ -30,9 +30,8 @@ public record TropicalFishVariant(int size, int pattern, int baseColor, int patt
 	 * Packs into the integer carried by a Bucket of Tropical Fish in its
 	 * {@code minecraft:bucket_entity_data} {@code BucketVariantTag}.
 	 *
-	 * <p>VERIFY-AT-RUNTIME: this uses the historical vanilla layout
-	 * {@code size | pattern<<8 | baseColor<<16 | patternColor<<24}. Confirm against an
-	 * actual 1.21.4 bucket before relying on it (see docs/DESIGN.md "Open verifications").
+	 * <p>Layout: {@code size | pattern<<8 | baseColor<<16 | patternColor<<24}, the same as
+	 * vanilla 1.21.4 {@code TropicalFishEntity.getVariantId}.
 	 */
 	public int pack() {
 		return (size & 0xFF)
@@ -49,6 +48,13 @@ public record TropicalFishVariant(int size, int pattern, int baseColor, int patt
 				(packed >> 24) & 0xFF);
 	}
 
+	/** Whether a packed int is one of the {@value #TOTAL} real variants. Item data comes from the
+	 *  server, so a custom item can carry anything. */
+	public static boolean isValid(int packed) {
+		TropicalFishVariant v = unpack(packed);
+		return v.size < SIZES && v.pattern < PATTERNS && v.baseColor < COLORS && v.patternColor < COLORS;
+	}
+
 	/** Index in [0, 12): which (size, pattern) tab this variant belongs to. */
 	public int typeIndex() {
 		return size * PATTERNS + pattern;
@@ -57,11 +63,9 @@ public record TropicalFishVariant(int size, int pattern, int baseColor, int patt
 	/** Human-readable description, e.g. "Flopper · Red / White". Falls back to the raw
 	 *  packed int if a field is out of the normal range (malformed bucket data). */
 	public String describe() {
-		int t = typeIndex();
-		if (t < 0 || t >= TYPE_NAMES.length || baseColor < 0 || baseColor >= COLOR_NAMES.length
-				|| patternColor < 0 || patternColor >= COLOR_NAMES.length) {
+		if (!isValid(pack())) {
 			return "Variant #" + pack();
 		}
-		return TYPE_NAMES[t] + " · " + COLOR_NAMES[baseColor] + " / " + COLOR_NAMES[patternColor];
+		return TYPE_NAMES[typeIndex()] + " · " + COLOR_NAMES[baseColor] + " / " + COLOR_NAMES[patternColor];
 	}
 }

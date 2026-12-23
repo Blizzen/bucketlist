@@ -25,6 +25,12 @@ dependencies {
 
 	// Fabric API — needed for KeyBinding, ClientTick and Screen events.
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
+}
+
+test {
+	useJUnitPlatform()
 }
 
 processResources {

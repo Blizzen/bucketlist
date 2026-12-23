@@ -15,7 +15,6 @@ import online.blizzen.bucketlist.store.CollectionStore;
 import online.blizzen.bucketlist.variant.NamedVarieties;
 import online.blizzen.bucketlist.variant.TropicalFishVariant;
 
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -259,8 +258,8 @@ public class BucketlistScreen extends Screen {
 	private void drawNamed(DrawContext context, int mouseX, int mouseY, Set<Integer> collected) {
 		int cx = this.width / 2;
 		int have = 0;
-		for (NamedVarieties.Named named : NamedVarieties.LIST) {
-			if (collected.contains(named.variant())) {
+		for (int variant : NamedVarieties.PACKED) {
+			if (collected.contains(variant)) {
 				have++;
 			}
 		}
@@ -272,25 +271,24 @@ public class BucketlistScreen extends Screen {
 		int rowH = 28;
 		int startX = cx - colW;
 		int startY = 98;
-		List<NamedVarieties.Named> list = NamedVarieties.LIST;
-		for (int i = 0; i < list.size(); i++) {
+		for (int i = 0; i < NamedVarieties.total(); i++) {
 			int col = i / rows;
 			int row = i % rows;
 			int x = startX + col * colW;
 			int y = startY + row * rowH;
 			int w = colW - 6;
 			int h = rowH - 2;
-			NamedVarieties.Named named = list.get(i);
-			boolean got = collected.contains(named.variant());
+			int variant = NamedVarieties.PACKED.get(i);
+			boolean got = collected.contains(variant);
 			boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
 			context.fill(x, y, x + w, y + h, hover ? 0xFF2A2A2A : 0xFF161616);
 			context.drawBorder(x, y, w, h, got ? 0xFF55FF55 : 0xFF000000);
 			// Fish on the left, always broadside here (the "Side" toggle has no effect).
-			ensurePreviewFish(named.variant());
+			ensurePreviewFish(variant);
 			if (previewFish != null) {
 				renderFishSide(context, x + 2, y + 2, x + 32, y + h - 2, 30, previewFish);
 			}
-			context.drawTextWithShadow(this.textRenderer, Text.literal(named.name()), x + 36, y + 4, got ? 0x55FF55 : 0xFFD700);
+			context.drawTextWithShadow(this.textRenderer, Text.translatable(NamedVarieties.nameKey(variant)), x + 36, y + 4, got ? 0x55FF55 : 0xFFD700);
 			context.drawTextWithShadow(this.textRenderer, Text.literal(got ? "Collected" : "Not collected"),
 					x + 36, y + 15, got ? 0x55FF55 : 0x808080);
 		}
