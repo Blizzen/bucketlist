@@ -54,7 +54,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb libgl1 libgl1-mesa-dri libxcursor1 libxi6 libxinerama1 libxrandr2
 
-      # Without a sound card the log shows ALSA and OpenAL errors; they are harmless.
+      # The log shows errors about sound and the narrator, which a runner has neither of; harmless.
       - name: Run the client game test
         id: gametest
         timeout-minutes: 15
