@@ -65,7 +65,8 @@ Requires JDK 21.
 
 The built jar lands in `build/libs/`. `build` also runs the unit tests.
 `./gradlew runClientGameTest` starts the real client, plays through collecting fish, and leaves
-screenshots in `build/run/clientGameTest/screenshots/`.
+screenshots in `build/run/clientGameTest/screenshots/`. It also starts a server that only this
+machine can reach, so running it means accepting the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
 ### Releasing
 

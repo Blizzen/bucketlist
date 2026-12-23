@@ -36,6 +36,8 @@ fabricApi {
 		modId = "bucketlist-gametest"
 		enableGameTests = false
 		enableClientGameTests = true
+		// Accepts Minecraft's EULA (https://aka.ms/MinecraftEULA) for the server the test starts.
+		eula = true
 	}
 }
 

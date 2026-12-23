@@ -2,9 +2,13 @@ package online.blizzen.bucketlist.ui;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerConnection;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.client.MinecraftClient;
@@ -20,7 +24,9 @@ import net.minecraft.entity.passive.TropicalFishEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.GameMode;
 import online.blizzen.bucketlist.BucketlistClient;
@@ -34,8 +40,12 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Properties;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -43,6 +53,7 @@ import java.util.function.Predicate;
 /**
  * Plays the mod in the real client: collects fish in every way there is, looks at every view of
  * the collection screen at the smallest and most common window sizes, and reopens the world.
+ * Then joins a real server on this machine, is kicked from it, rejoins, and leaves.
  *
  * <p>Fish are checked on the pixels of screenshots, which are left in
  * build/run/clientGameTest/screenshots; latest.png is the one that was checked last.
@@ -92,6 +103,46 @@ public class BucketlistClientGameTest implements FabricClientGameTest {
 		waitFor(context, "the collection to close", client -> !BucketlistClient.store().isOpen());
 		try (TestSingleplayerContext world = save.open()) {
 			waitForCount(context, 263, "the reopened world");
+		}
+		multiplayer(context);
+	}
+
+	private static void multiplayer(ClientGameTestContext context) {
+		int old = variant(SUNSTREAK, 0, 0);
+		int caught = variant(SUNSTREAK, 0, 1);
+		Properties properties = new Properties();
+		properties.setProperty("server-ip", "127.0.0.1"); // nobody else can join
+		properties.setProperty("server-port", Integer.toString(prepareAddress(old)));
+		try (TestDedicatedServerContext server = context.worldBuilder().createServer(properties)) {
+			server.connect(); // not to be closed: the kick ends it
+			waitForExactly(context, Set.of(old), "joining a server v0.1.0 knew");
+			onPlayer(server, player -> player.giveItemStack(bucket(caught)));
+			waitForExactly(context, Set.of(old, caught), "a fish on the server");
+
+			onPlayer(server, player -> {
+				player.getInventory().clear(); // or the fish would be found again
+				player.networkHandler.disconnect(Text.literal("Kicked by the test"));
+			});
+			waitFor(context, "the collection to close after a kick", client -> !BucketlistClient.store().isOpen());
+			MinecraftServer minecraftServer = server.computeOnServer(s -> s);
+			waitFor(context, "the server to have room again", client -> minecraftServer.getCurrentPlayerCount() == 0);
+
+			try (TestServerConnection connection = server.connect()) {
+				waitForExactly(context, Set.of(old, caught), "rejoining the server");
+			}
+			waitFor(context, "the collection to close after leaving", client -> !BucketlistClient.store().isOpen());
+		}
+	}
+
+	/** Finds a free port, and leaves the file v0.1.0 would have written for a server there. */
+	private static int prepareAddress(int variant) {
+		try (ServerSocket socket = new ServerSocket(0)) {
+			int port = socket.getLocalPort();
+			Files.writeString(FabricLoader.getInstance().getConfigDir().resolve("bucketlist/localhost_" + port + ".json"),
+					"{\"variants\":{\"" + variant + "\":5}}");
+			return port;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
 		}
 	}
 
@@ -436,7 +487,11 @@ public class BucketlistClientGameTest implements FabricClientGameTest {
 	}
 
 	private static void onPlayer(TestSingleplayerContext world, Consumer<ServerPlayerEntity> action) {
-		world.getServer().runOnServer(server -> action.accept(server.getPlayerManager().getPlayerList().get(0)));
+		onPlayer(world.getServer(), action);
+	}
+
+	private static void onPlayer(TestServerContext context, Consumer<ServerPlayerEntity> action) {
+		context.runOnServer(server -> action.accept(server.getPlayerManager().getPlayerList().get(0)));
 	}
 
 	private static int count(ClientGameTestContext context) {
@@ -446,6 +501,11 @@ public class BucketlistClientGameTest implements FabricClientGameTest {
 	private static void waitForCount(ClientGameTestContext context, int expected, String after) {
 		waitFor(context, expected + " collected after " + after, client -> BucketlistClient.store().isOpen()
 				&& BucketlistClient.store().count() == expected);
+	}
+
+	private static void waitForExactly(ClientGameTestContext context, Set<Integer> expected, String after) {
+		waitFor(context, "exactly " + expected + " after " + after, client -> BucketlistClient.store().isOpen()
+				&& BucketlistClient.store().collectedVariants().equals(expected));
 	}
 
 	private static void waitFor(ClientGameTestContext context, String what, Predicate<MinecraftClient> condition) {
