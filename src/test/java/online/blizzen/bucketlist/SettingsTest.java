@@ -1,5 +1,6 @@
 package online.blizzen.bucketlist;
 
+import online.blizzen.bucketlist.store.FaultFs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -29,11 +30,14 @@ class SettingsTest {
 
 	@Test
 	void unreadableFileIsLeftAlone() throws IOException {
-		Path file = Files.createDirectory(config.resolve("bucketlist.json")); // cannot be read, on any system
-		Settings settings = Settings.load(config);
+		Path file = config.resolve("bucketlist.json");
+		Files.writeString(file, "{ \"toasts\": false }");
+		FaultFs fs = new FaultFs();
+		fs.broken = (op, p) -> op.equals("read");
+		Settings settings = Settings.load(fs.wrap(config));
 		assertTrue(settings.toasts);
 		settings.save();
-		assertTrue(Files.isDirectory(file));
+		assertEquals("{ \"toasts\": false }", Files.readString(file));
 		assertFalse(Files.exists(config.resolve("bucketlist.json.corrupt")));
 	}
 
