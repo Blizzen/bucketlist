@@ -6,7 +6,7 @@
 	"environment": "client",
 	"entrypoints": {
 		"fabric-client-gametest": [
-			"online.blizzen.bucketlist.gametest.BucketlistClientGameTest"
+			"online.blizzen.bucketlist.ui.BucketlistClientGameTest"
 		]
 	},
 	"depends": {
