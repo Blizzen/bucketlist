@@ -16,7 +16,7 @@ import java.util.Set;
  * files itself; the user never authors them.
  *
  * <p>Progress is never thrown away. {@link SaveFile} does the reading and writing of one place;
- * this class knows which place is active and remembers those left before all was done.
+ * this class knows which place is active and remembers those left before their progress was safe.
  *
  * <p>Not thread-safe; use it from the client thread only.
  */
@@ -26,7 +26,7 @@ public final class CollectionStore {
 
 	private final Path dir;
 	private SaveFile active;
-	/** Places that were left before all was done, by file name. */
+	/** Places that were left before their progress was safe, by file name. */
 	private final Map<String, SaveFile> unfinished = new HashMap<>();
 
 	public CollectionStore(Path configDir) {
@@ -48,7 +48,7 @@ public final class CollectionStore {
 			return;
 		}
 		active.sync(); // even if all is saved: another client may have replaced the file
-		if (!active.isDone()) {
+		if (!active.isSafe()) {
 			unfinished.put(active.file().getFileName().toString(), active);
 		}
 		active = null;
@@ -71,7 +71,7 @@ public final class CollectionStore {
 		}
 		unfinished.values().removeIf(s -> {
 			s.tick();
-			return s.isDone();
+			return s.isSafe();
 		});
 	}
 

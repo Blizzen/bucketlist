@@ -299,6 +299,19 @@ class CollectionStoreFaultTest {
 		assertEquals(258, store.count());
 	}
 
+	@Test
+	void backupIsReadOnceItCanBeEvenIfNothingIsCaught() throws IOException {
+		Files.writeString(main, json(2, Set.of(NEW_C)));
+		Files.writeString(bak, json(2, MONTHS));
+		fs.broken = (op, p) -> op.equals("read") && p.getFileName().toString().endsWith(".bak");
+		CollectionStore store = new CollectionStore(fs.wrap(config));
+		store.open(SERVER);
+		store.saveIfDirty();
+		fs.broken = (op, p) -> false;
+		store.saveIfDirty();
+		assertEquals(257, store.count());
+	}
+
 	/** Making the backup fails although it could be read. */
 	@Test
 	void savesWithoutABackupIfItMust() throws IOException {
@@ -356,6 +369,94 @@ class CollectionStoreFaultTest {
 		replaceMain();
 		store.saveIfDirty();
 		assertEquals(257, nextSession().size());
+	}
+
+	/** A chest closes, the regular scan follows, and the player is gone, all in one moment. */
+	@Test
+	void leavingIsNotALook() throws IOException {
+		CollectionStore store = new CollectionStore(config);
+		store.open(SERVER);
+		store.markCollected(NEW_A, 1);
+		store.saveIfDirty();
+		store.saveIfDirty();
+		store.close();
+		replaceMain();
+		store.saveIfDirty();
+		assertEquals(257, nextSession().size());
+	}
+
+	/** As long as the file cannot be read, nobody knows whether the save is still there. */
+	@Test
+	void looksAgainOnceTheFileCanBeRead() throws IOException {
+		CollectionStore store = new CollectionStore(fs.wrap(config));
+		play(store, new HashSet<>());
+		replaceMain();
+		fs.broken = (op, p) -> op.equals("read") && p.equals(main);
+		for (int second = 0; second < 5; second++) {
+			store.saveIfDirty();
+		}
+		fs.broken = (op, p) -> false;
+		store.saveIfDirty();
+		assertEquals(258, nextSession().size());
+	}
+
+	/** Otherwise every place that was visited would be read again each second. */
+	@Test
+	void forgetsALeftPlaceAlthoughItCouldNotReadEverything() throws IOException {
+		for (String trouble : new String[] {"read .bak", "read .json", "list "}) {
+			for (boolean caught : new boolean[] {false, true}) {
+				if (caught && trouble.equals("read .json")) {
+					continue; // not saved then, see fileLockedWhileJoining
+				}
+				fresh();
+				ordinary();
+				String[] t = trouble.split(" ", 2);
+				fs.broken = (op, p) -> op.equals(t[0]) && p.getFileName().toString().endsWith(t[1]);
+				CollectionStore store = new CollectionStore(fs.wrap(config));
+				store.open(SERVER);
+				if (caught) {
+					store.markCollected(NEW_A, 2000);
+				}
+				store.close();
+				if (caught) {
+					store.saveIfDirty(); // the two looks at the save
+					store.saveIfDirty();
+				}
+				int steps = fs.log.size();
+				store.saveIfDirty();
+				assertEquals(steps, fs.log.size(), trouble + ", caught: " + caught);
+			}
+		}
+	}
+
+	@Test
+	void aFileOfANewerVersionIsNotReadEverySecond() throws IOException {
+		Files.writeString(main, json(3, MONTHS));
+		CollectionStore store = new CollectionStore(fs.wrap(config));
+		store.open(SERVER);
+		int steps = fs.log.size();
+		store.saveIfDirty();
+		assertEquals(steps, fs.log.size());
+	}
+
+	/** v0.1.0 is used in another world of the same name between two visits in the first minute. */
+	@Test
+	void newWorldVisitedTwiceInItsFirstMinute() throws IOException {
+		Path old = dir.resolve("singleplayer_New_World.json");
+		Files.writeString(old, json(0, MONTHS));
+		CollectionStore store = new CollectionStore(config);
+		store.open(ServerKey.singleplayer("New World (1)", 7, "New World", 100));
+		store.stop();
+		Files.writeString(old, json(0, Set.of(NEW_A)));
+		fs.broken = (op, p) -> op.equals("write"); // and the disk is full for a moment
+		store = new CollectionStore(fs.wrap(config));
+		store.open(ServerKey.singleplayer("New World (1)", 7, "New World", 600));
+		store.close();
+		fs.broken = (op, p) -> false;
+		store.stop();
+		store = new CollectionStore(config);
+		store.open(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000));
+		assertEquals(Set.of(), store.collectedVariants());
 	}
 
 	/** One finds a fish as a chest closes, just before its regular scan; the other at the same
