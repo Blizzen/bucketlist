@@ -40,6 +40,12 @@ fabricApi {
 	}
 }
 
+// The test API counts packets between server and client, and now and then waits forever for one the
+// server sent while the world was closing. The test waits for what it needs itself.
+loom.runs.named("clientGameTest") {
+	property "fabric.client.gametest.disableNetworkSynchronizer", "true"
+}
+
 test {
 	useJUnitPlatform()
 }
