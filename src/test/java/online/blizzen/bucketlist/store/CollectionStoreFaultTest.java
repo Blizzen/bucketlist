@@ -211,7 +211,7 @@ class CollectionStoreFaultTest {
 	@Test
 	void fileLockedWhileJoining() throws IOException {
 		Files.writeString(main, json(2, MONTHS));
-		fs.broken = (op, p) -> p.getFileName().toString().equals("example.com.json");
+		fs.broken = (op, p) -> op.equals("read") && p.getFileName().toString().equals("example.com.json");
 		CollectionStore store = new CollectionStore(fs.wrap(config));
 		store.open(SERVER);
 		store.markCollected(NEW_A, 2000);
@@ -274,12 +274,12 @@ class CollectionStoreFaultTest {
 		assertEquals(MONTHS, nextSession());
 	}
 
-	/** Only the backup is locked. It must neither stop the saving nor be overwritten unread. */
+	/** Only the backup cannot be read. That must not stop the saving, nor may it be overwritten. */
 	@Test
-	void lockedBackup() throws IOException {
+	void unreadableBackup() throws IOException {
 		Files.writeString(main, json(2, Set.of(NEW_C)));
 		Files.writeString(bak, json(2, MONTHS));
-		fs.broken = (op, p) -> p.getFileName().toString().endsWith(".bak");
+		fs.broken = (op, p) -> op.equals("read") && p.getFileName().toString().endsWith(".bak");
 		CollectionStore store = new CollectionStore(fs.wrap(config));
 		store.open(SERVER);
 		store.markCollected(NEW_A, 2000);
