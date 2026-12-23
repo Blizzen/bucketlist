@@ -2,10 +2,6 @@ package online.blizzen.bucketlist.ui;
 
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.passive.TropicalFishEntity;
-import net.minecraft.nbt.NbtCompound;
 import net.minecraft.text.Text;
 import online.blizzen.bucketlist.BucketlistClient;
 import online.blizzen.bucketlist.Settings;
@@ -14,8 +10,6 @@ import online.blizzen.bucketlist.store.CollectionStore;
 import online.blizzen.bucketlist.ui.ScreenLayout.Rect;
 import online.blizzen.bucketlist.variant.NamedVarieties;
 import online.blizzen.bucketlist.variant.TropicalFishVariant;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 import java.util.Set;
 
@@ -25,9 +19,8 @@ import java.util.Set;
  * <p>The overview shows all 12 types and the Named view the 22 named varieties; tabs select one
  * type. The grid is that type's 16x16
  * base/pattern-color matrix (collected = full color, uncollected = dimmed). Hovering a cell
- * renders the actual tropical fish for that variant via {@link InventoryScreen#drawEntity}
- * (which brackets its own {@code context.draw()} flushes — the overlay-flush requirement is
- * handled by vanilla). {@link ScreenLayout} decides where things go.
+ * shows the actual tropical fish for that variant. {@link ScreenLayout} decides where things
+ * go, and {@link FishPreview} draws the fish.
  */
 public class BucketlistScreen extends Screen {
 
@@ -38,7 +31,6 @@ public class BucketlistScreen extends Screen {
 	};
 
 	private static final int TYPE_MAX = TropicalFishVariant.COLORS * TropicalFishVariant.COLORS; // 256
-	private static final float SIDE_YAW = 90.0F; // broadside facing for the Side view
 
 	// Distinctive representative (baseColor, patternColor) per type for the overview icons —
 	// each type's iconic named-variety colours, indexed by type (Kob..Clayfish).
@@ -54,9 +46,7 @@ public class BucketlistScreen extends Screen {
 	private int selectedType = VIEW_OVERVIEW; // a type index, or one of the two views above
 	private int hoveredVariant = -1;
 
-	// Reused preview entity; re-variant it only when the shown variant changes.
-	private TropicalFishEntity previewFish;
-	private int previewVariant = Integer.MIN_VALUE;
+	private final FishPreview fish = new FishPreview();
 
 	public BucketlistScreen() {
 		super(Text.translatable("bucketlist.screen.title"));
@@ -144,18 +134,6 @@ public class BucketlistScreen extends Screen {
 		}
 	}
 
-	private void drawFish(DrawContext context, int variant, int x1, int y1, int x2, int y2, int size, int mouseX, int mouseY) {
-		ensurePreviewFish(variant);
-		if (previewFish == null) {
-			return;
-		}
-		if (settings.sideView) {
-			renderFishSide(context, x1, y1, x2, y2, size, previewFish);
-		} else {
-			InventoryScreen.drawEntity(context, x1, y1, x2, y2, size, 0.0F, mouseX, mouseY, previewFish);
-		}
-	}
-
 	private void drawOverview(DrawContext context, int mouseX, int mouseY, CollectionStore store) {
 		for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
 			Rect r = layout.cards().get(i);
@@ -174,10 +152,9 @@ public class BucketlistScreen extends Screen {
 			// Big centered representative fish (the type's iconic colours).
 			int variant = new TropicalFishVariant(i / TropicalFishVariant.PATTERNS, i % TropicalFishVariant.PATTERNS,
 					REP_BASE[i], REP_PATTERN[i]).pack();
-			int fishTop = r.y() + 24;
-			int fishBottom = r.bottom() - 8;
-			int size = Math.min(70, (fishBottom - fishTop) * 5 / 3);
-			drawFish(context, variant, r.x() + 8, fishTop, r.right() - 8, fishBottom, size, mouseX, mouseY);
+			Rect box = ScreenLayout.fishInCard(r);
+			int size = Math.min(70, box.h() * 5 / 3);
+			fish.draw(context, variant, box, size, settings.sideView, mouseX, mouseY);
 
 			drawProgressBar(context, r.x() + 6, r.bottom() - 6, r.w() - 12, count);
 		}
@@ -197,15 +174,12 @@ public class BucketlistScreen extends Screen {
 			context.drawBorder(r.x(), r.y(), r.w(), r.h(), got ? 0xFF55FF55 : 0xFF000000);
 
 			// Always broadside: a row is too low for a fish that turns towards the mouse.
-			int fishW = Math.max(22, r.h() + 4);
-			ensurePreviewFish(variant);
-			if (previewFish != null) {
-				renderFishSide(context, r.x() + 2, r.y() + 1, r.x() + 2 + fishW, r.bottom() - 1, fishW, previewFish);
-			}
+			Rect box = ScreenLayout.fishInRow(r);
+			fish.draw(context, variant, box, box.w(), true, mouseX, mouseY);
 
 			Text name = Text.translatable(NamedVarieties.nameKey(variant));
 			int nameColor = got ? 0x55FF55 : 0xFFD700;
-			int textX = r.x() + fishW + 6;
+			int textX = box.right() + 4;
 			int textW = r.right() - 4 - textX;
 			if (r.h() >= ScreenLayout.TWO_LINE_ROW) {
 				int lineH = Math.min(11, r.h() / 2 - 1);
@@ -283,7 +257,7 @@ public class BucketlistScreen extends Screen {
 		int shown = hoveredVariant >= 0 ? hoveredVariant
 				: FishCatalog.types().get(selectedType).leaves().get(0).variant();
 		int linesY = r.bottom() - 46;
-		drawFish(context, shown, r.x() + 6, r.y() + 16, r.right() - 6, linesY - 2, 80, mouseX, mouseY);
+		fish.draw(context, shown, layout.fishInPanel(), 80, settings.sideView, mouseX, mouseY);
 
 		TropicalFishVariant tv = TropicalFishVariant.unpack(shown);
 		String nameKey = NamedVarieties.nameKey(shown);
@@ -297,49 +271,6 @@ public class BucketlistScreen extends Screen {
 		boolean got = store.collectedVariants().contains(shown);
 		drawFitted(context, Text.translatable(got ? "bucketlist.screen.collected" : "bucketlist.screen.not_collected"),
 				r.centerX(), linesY + 33, textW, got ? 0x55FF55 : 0x808080);
-	}
-
-	private void ensurePreviewFish(int variant) {
-		if (this.client == null || this.client.world == null) {
-			previewFish = null;
-			return;
-		}
-		if (previewFish == null) {
-			// Report as in-water so the renderer skips its "flopping on land" 90deg Z-rotation
-			// (TropicalFishEntityRenderer.setupTransforms) and shows the upright swimming pose.
-			previewFish = new TropicalFishEntity(EntityType.TROPICAL_FISH, this.client.world) {
-				@Override
-				public boolean isTouchingWater() {
-					return true;
-				}
-			};
-		}
-		if (previewVariant != variant) {
-			NbtCompound nbt = new NbtCompound();
-			nbt.putInt(TropicalFishEntity.BUCKET_VARIANT_TAG_KEY, variant);
-			previewFish.copyDataFromNbt(nbt);
-			previewVariant = variant;
-		}
-		// Drive the swim animation from world time (the entity isn't ticked in the GUI).
-		previewFish.age = (int) this.client.world.getTime();
-	}
-
-	/** Renders the fish at a fixed broadside yaw (no mouse tracking) via the low-level
-	 *  entity-render path, so its full shape is exposed. Swim animation still runs (age). */
-	private void renderFishSide(DrawContext context, int x1, int y1, int x2, int y2, float size, TropicalFishEntity fish) {
-		float gx = (x1 + x2) / 2.0F;
-		float gy = (y1 + y2) / 2.0F;
-		fish.bodyYaw = SIDE_YAW;
-		fish.setYaw(SIDE_YAW);
-		fish.setPitch(0.0F);
-		fish.headYaw = SIDE_YAW;
-		fish.prevHeadYaw = SIDE_YAW;
-		float scale = fish.getScale();
-		Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI);
-		Vector3f translation = new Vector3f(0.0F, fish.getHeight() / 2.0F, 0.0F);
-		context.enableScissor(x1, y1, x2, y2);
-		InventoryScreen.drawEntity(context, gx, gy, size / scale, translation, rotation, null, fish);
-		context.disableScissor();
 	}
 
 	@Override
