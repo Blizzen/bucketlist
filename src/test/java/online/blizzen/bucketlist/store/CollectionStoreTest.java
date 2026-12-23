@@ -7,10 +7,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,64 +81,107 @@ class CollectionStoreTest {
 	}
 
 	@Test
-	void truncatedFileIsKeptAndBackupRestored() throws IOException {
+	void damagedFileIsKeptAndTheBackupUsed() throws IOException {
 		collect(SERVER, 0, 1);
-		collect(SERVER, 256); // the backup now holds {0, 1}
+		store.open(SERVER);
+		store.markCollected(256, 1);
+		store.close(); // the backup now holds {0, 1}
 		String whole = Files.readString(file);
-		String broken = whole.substring(0, whole.length() / 2);
-		Files.writeString(file, broken);
-
-		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertEquals(broken, Files.readString(dir.resolve("example.com.json.corrupt")));
-		assertEquals(Set.of(0, 1), reopen(SERVER)); // restored on disk, not just in memory
-	}
-
-	@Test
-	void unreadableFileWithoutBackupIsNeverOverwritten() throws IOException {
+		byte[] notUtf8 = whole.replace("example", "ex\u00e9mple").getBytes(StandardCharsets.ISO_8859_1);
 		int n = 0;
-		for (String broken : new String[] {"", "\0\0\0\0", "{}", "not json", "[1,2]"}) {
-			Files.writeString(file, broken);
-			assertEquals(Set.of(), reopen(SERVER), broken);
-			store.markCollected(0, 1);
-			store.close();
-			Path kept = dir.resolve("example.com.json.corrupt" + (n == 0 ? "" : "-" + n));
-			assertEquals(broken, Files.readString(kept));
-			assertEquals(Set.of(0), reopen(SERVER));
-			store.close();
-			Files.deleteIfExists(dir.resolve("example.com.json.bak"));
+		for (byte[] broken : new byte[][] {whole.substring(0, whole.length() / 2).getBytes(), {}, {0, 0, 0, 0},
+				"{}".getBytes(), "not json".getBytes(), "[1,2]".getBytes(), "null".getBytes(), notUtf8}) {
+			Files.write(file, broken);
+			assertEquals(Set.of(0, 1), reopen(SERVER));
+			assertArrayEquals(broken, Files.readAllBytes(
+					dir.resolve("example.com.json.corrupt" + (n == 0 ? "" : "-" + n))));
+			assertEquals(Set.of(0, 1), reopen(SERVER)); // restored on disk, not just in memory
 			n++;
 		}
 	}
 
 	@Test
-	void failedSaveIsRetried() throws IOException {
-		store.open(SERVER);
-		store.markCollected(0, 1);
-		Path blocker = Files.createDirectory(dir.resolve("example.com.json.tmp")); // the write must fail
-		store.saveIfDirty();
-		assertFalse(Files.exists(file));
-		Files.delete(blocker);
-		store.saveIfDirty();
-		assertEquals(Set.of(0), reopen(SERVER));
-	}
-
-	@Test
-	void mergesFilesTheSameServerHadBefore() throws IOException {
-		Files.writeString(file, "{ \"variants\": { \"0\": 50 } }");
-		Path withPort = dir.resolve("example.com_25565.json");
-		Files.writeString(withPort, "{ \"variants\": { \"0\": 40, \"1\": 60 } }");
-
-		assertEquals(Set.of(0, 1), reopen(SERVER));
-		assertFalse(Files.exists(withPort));
-		assertTrue(Files.exists(dir.resolve("example.com_25565.json.migrated")));
+	void mainFileAndBackupAreMerged() throws IOException {
+		Files.writeString(file, "{ \"variants\": { \"0\": 50, \"1\": 60 } }");
+		Files.writeString(dir.resolve("example.com.json.bak"), "{ \"variants\": { \"0\": 40, \"256\": 70 } }");
+		assertEquals(Set.of(0, 1, 256), reopen(SERVER));
 		assertTrue(Files.readString(file).contains("\"0\": 40"), "keeps the earliest catch");
 	}
 
 	@Test
-	void legacyWorldFileGoesToOneWorldOnly() throws IOException {
+	void aKnownVariantKeepsItsTime() throws IOException {
+		collect(SERVER, 0);
+		store.open(SERVER);
+		assertFalse(store.markCollected(0, 5)); // the clock was set back
+		store.close();
+		assertTrue(Files.readString(file).contains("\"0\": 1000"));
+	}
+
+	@Test
+	void keepsMembersItDoesNotKnow() throws IOException {
+		Files.writeString(file, "{ \"notes\": { \"0\": \"first!\" }, \"variants\": { \"0\": 5 } }");
+		collect(SERVER, 1);
+		collect(SERVER, 256);
+		String now = Files.readString(file);
+		assertTrue(now.contains("first!") && now.contains("\"format\": 2"), now);
+	}
+
+	@Test
+	void neverWritesAFileOfANewerVersion() throws IOException {
+		for (String newer : new String[] {"{\"format\":3,\"variants\":{\"0\":5}}", "{\"format\":3,\"fish\":[0]}"}) {
+			for (String name : new String[] {"example.com.json", "example.com.json.bak"}) {
+				Files.writeString(dir.resolve(name), newer);
+				boolean readable = newer.contains("variants");
+				assertEquals(readable ? Set.of(0) : Set.of(), reopen(SERVER));
+				store.markCollected(1, 1);
+				store.stop();
+				try (Stream<Path> files = Files.list(dir)) {
+					assertEquals(List.of(dir.resolve(name)), files.toList());
+				}
+				assertEquals(newer, Files.readString(dir.resolve(name)));
+				Files.delete(dir.resolve(name));
+			}
+		}
+	}
+
+	@Test
+	void openingAnUnknownPlaceWritesNothing() throws IOException {
+		collect(SERVER);
+		assertFalse(Files.exists(file));
+	}
+
+	@Test
+	void mergesTheFilesOfV010AndLeavesThemAlone() throws IOException {
+		Files.writeString(file, "{ \"variants\": { \"0\": 50 } }");
+		Path old = dir.resolve("example.com_25565.json");
+		Files.writeString(old, "{ \"variants\": { \"0\": 40, \"1\": 60 } }");
+		assertEquals(Set.of(0, 1), reopen(SERVER));
+		assertTrue(Files.readString(file).contains("\"0\": 40"), "keeps the earliest catch");
+		assertEquals("{ \"variants\": { \"0\": 40, \"1\": 60 } }", Files.readString(old));
+
+		// Back to v0.1.0 for a while.
+		Files.writeString(old, "{ \"variants\": { \"256\": 70 } }");
+		assertEquals(Set.of(0, 1, 256), reopen(SERVER));
+	}
+
+	@Test
+	void everyWorldThatSharedAnOldFileGetsIt() throws IOException {
 		Files.writeString(dir.resolve("singleplayer_New_World.json"), "{ \"variants\": { \"0\": 5 } }");
 		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World", "New World")));
-		assertEquals(Set.of(), reopen(ServerKey.singleplayer("New World (1)", "New World")));
+		assertEquals(Set.of(0), reopen(ServerKey.singleplayer("New World (1)", "New World")));
+		// v0.1.0 replaced every non-Latin letter, so these shared a file as well.
+		Files.writeString(dir.resolve("singleplayer___.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(1), reopen(ServerKey.singleplayer("\u4e16\u754c", "\u4e16\u754c")));
+		assertEquals(Set.of(1), reopen(ServerKey.singleplayer("\u65e5\u672c", "\u65e5\u672c")));
+	}
+
+	@Test
+	void damagedOldFileIsIgnored() throws IOException {
+		Path old = dir.resolve("example.com_25565.json");
+		Files.writeString(old, "{");
+		collect(SERVER, 0);
+		assertEquals(Set.of(0), reopen(SERVER));
+		assertEquals("{", Files.readString(old));
 	}
 
 	@Test

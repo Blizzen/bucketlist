@@ -13,11 +13,10 @@ import java.util.Set;
 /**
  * Identity of one collection (one server or one world), and the file it lives in.
  *
- * @param id          stable, human-readable identity; also written into the save file
- * @param legacyFiles file names earlier builds used for the same place; adopted once by
- *                    {@link CollectionStore}
+ * @param id       stable, human-readable identity; also written into the save file
+ * @param oldFiles file names v0.1.0 may have used for the same place; {@link SaveFile} merges them
  */
-public record ServerKey(String id, List<String> legacyFiles) {
+public record ServerKey(String id, List<String> oldFiles) {
 
 	private static final String DEFAULT_PORT = ":25565";
 	private static final int MAX_NAME = 80;
@@ -34,17 +33,17 @@ public record ServerKey(String id, List<String> legacyFiles) {
 				id = host;
 			}
 		}
-		Set<String> legacy = new LinkedHashSet<>();
-		legacy.add(legacyFile(address));
-		legacy.add(legacyFile(raw));
-		legacy.add(legacyFile(id));
-		legacy.add(legacyFile(id + DEFAULT_PORT));
-		return new ServerKey(id, new ArrayList<>(legacy));
+		Set<String> old = new LinkedHashSet<>();
+		old.add(oldFile(address));
+		old.add(oldFile(raw));
+		old.add(oldFile(id));
+		old.add(oldFile(id + DEFAULT_PORT));
+		return new ServerKey(id, new ArrayList<>(old));
 	}
 
 	/** A local world, identified by its save folder: two worlds may share a display name. */
 	public static ServerKey singleplayer(String folder, String levelName) {
-		return new ServerKey("singleplayer/" + folder, List.of(legacyFile("singleplayer/" + levelName)));
+		return new ServerKey("singleplayer/" + folder, List.of(oldFile("singleplayer/" + levelName)));
 	}
 
 	/** Realms hand out a different address per session, so use the realm's name. */
@@ -64,10 +63,10 @@ public record ServerKey(String id, List<String> legacyFiles) {
 		if (safe.equals(id) && id.length() <= MAX_NAME) {
 			return safe + ".json";
 		}
-		return safe.substring(0, Math.min(safe.length(), MAX_NAME)) + "-" + hash(id) + ".json";
+		return safe.substring(0, Math.min(safe.length(), MAX_NAME)) + "-" + hash(id.getBytes(StandardCharsets.UTF_8), 4) + ".json";
 	}
 
-	private static String legacyFile(String key) {
+	private static String oldFile(String key) {
 		return sanitize(key) + ".json";
 	}
 
@@ -75,10 +74,10 @@ public record ServerKey(String id, List<String> legacyFiles) {
 		return key.replaceAll("[^a-zA-Z0-9._-]", "_");
 	}
 
-	private static String hash(String s) {
+	/** The first bytes of the SHA-256 of {@code content}, in hexadecimal. */
+	static String hash(byte[] content, int bytes) {
 		try {
-			byte[] digest = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
-			return HexFormat.of().formatHex(digest, 0, 4);
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content), 0, bytes);
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e); // every JRE ships SHA-256
 		}

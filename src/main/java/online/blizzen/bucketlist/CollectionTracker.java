@@ -7,7 +7,9 @@ import online.blizzen.bucketlist.store.ServerKey;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
@@ -25,7 +27,7 @@ public final class CollectionTracker {
 	private final Settings settings;
 	private final CollectionStore store;
 	private final Consumer<List<Integer>> announcer;
-	private final List<Integer> pending = new ArrayList<>(); // saved but not announced yet
+	private final Map<Integer, Long> pending = new LinkedHashMap<>(); // caught but not announced yet
 	private ServerKey place;
 
 	/** @param announcer shows newly collected variants; the store already has them */
@@ -54,10 +56,17 @@ public final class CollectionTracker {
 		store.close();
 	}
 
+	/** The game stops. */
+	public void stop() {
+		pending.clear(); // nobody would see it
+		place = null;
+		store.stop();
+	}
+
 	/** The regular scan, about once a second. In the menus it finds nothing. */
 	public void tick(ScanResult scan, long now) {
 		boolean foundNew = record(scan, now);
-		store.saveIfDirty(); // normally a no-op; retries a failed write
+		store.saveIfDirty(); // normally a no-op; retries what failed
 		if (!foundNew) {
 			announcePending();
 		}
@@ -84,7 +93,7 @@ public final class CollectionTracker {
 		Bucketlist.LOGGER.info("+{} new variant(s); scan found {} distinct from {} bucket stack(s); {} total",
 				added.size(), scan.variants().size(), scan.sourceStacks(), store.count());
 
-		pending.addAll(added);
+		added.forEach(variant -> pending.put(variant, now));
 		if (pending.size() >= FLUSH_SIZE) {
 			announcePending();
 		}
@@ -92,8 +101,10 @@ public final class CollectionTracker {
 	}
 
 	private void announcePending() {
+		// If the save file could not be read until now, it may know a "new" variant already.
+		pending.entrySet().removeIf(e -> store.knewBefore(e.getKey(), e.getValue()));
 		if (settings.toasts && !pending.isEmpty()) {
-			announcer.accept(List.copyOf(pending));
+			announcer.accept(List.copyOf(pending.keySet()));
 		}
 		pending.clear();
 	}

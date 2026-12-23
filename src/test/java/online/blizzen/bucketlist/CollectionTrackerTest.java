@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,6 +104,26 @@ class CollectionTrackerTest {
 		tracker.tick(scan(1), 2);
 		assertEquals(Set.of(0), onDisk(HOME));
 		assertEquals(Set.of(1), onDisk(AWAY));
+	}
+
+	@Test
+	void catchWhileTheFileCannotBeRead() throws IOException {
+		tracker.enter(HOME);
+		tracker.record(scan(0), 1);
+		tracker.leave();
+		announced.clear();
+		// Something that cannot be read, on any system: a directory.
+		Path file = config.resolve("bucketlist/home.net.json");
+		Path real = Files.move(file, config.resolve("real"));
+		Files.createDirectory(file);
+
+		tracker.enter(HOME);
+		tracker.tick(scan(0, 1), 2); // 0 looks new
+		Files.delete(file);
+		Files.move(real, file);
+		tracker.tick(scan(0, 1), 3);
+		assertEquals(List.of(Set.of(1)), announced);
+		assertEquals(Set.of(0, 1), onDisk(HOME));
 	}
 
 	@Test

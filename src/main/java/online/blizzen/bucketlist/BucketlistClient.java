@@ -77,7 +77,7 @@ public class BucketlistClient implements ClientModInitializer {
 		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
 			record(client, client.currentScreen); // a chest that is still open
-			tracker.leave();
+			tracker.stop();
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
 		// A chest can be opened and closed between two periodic scans, so look once more at what
