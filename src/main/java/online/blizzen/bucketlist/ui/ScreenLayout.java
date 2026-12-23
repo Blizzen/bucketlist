@@ -120,12 +120,12 @@ record ScreenLayout(boolean compact, Rect overviewButton, Rect namedButton, Rect
 
 	/** The part of an overview card for the fish: below the two lines of text, above the progress bar. */
 	static Rect fishInCard(Rect card) {
-		return new Rect(card.x + 8, card.y + 24, card.w - 16, card.h - 32);
+		return new Rect(card.x + 2, card.y + 23, card.w - 4, card.h - 30);
 	}
 
 	/** The part of a named row for the fish: its left end. */
 	static Rect fishInRow(Rect row) {
-		return new Rect(row.x + 2, row.y + 1, Math.max(22, row.h + 4), row.h - 2);
+		return new Rect(row.x + 2, row.y, Math.max(22, row.h + 4), row.h);
 	}
 
 	/** The part of the preview panel for the fish: between the title and the four lines about it. */
