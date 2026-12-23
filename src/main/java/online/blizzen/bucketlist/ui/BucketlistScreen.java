@@ -8,22 +8,26 @@ import net.minecraft.entity.passive.TropicalFishEntity;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.text.Text;
 import online.blizzen.bucketlist.BucketlistClient;
-import org.joml.Quaternionf;
-import org.joml.Vector3f;
+import online.blizzen.bucketlist.Settings;
 import online.blizzen.bucketlist.fish.FishCatalog;
 import online.blizzen.bucketlist.store.CollectionStore;
+import online.blizzen.bucketlist.ui.ScreenLayout.Rect;
 import online.blizzen.bucketlist.variant.NamedVarieties;
 import online.blizzen.bucketlist.variant.TropicalFishVariant;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.Set;
 
 /**
  * Collection screen: a Pokédex-style grid per fish type plus a live procedural fish preview.
  *
- * <p>Tabs select one of the 12 types; the grid is that type's 16x16 base/pattern-color
- * matrix (collected = full color, uncollected = dimmed). Hovering a cell renders the actual
- * tropical fish for that variant via {@link InventoryScreen#drawEntity} (which brackets its
- * own {@code context.draw()} flushes — the overlay-flush requirement is handled by vanilla).
+ * <p>The overview shows all 12 types and the Named view the 22 named varieties; tabs select one
+ * type. The grid is that type's 16x16
+ * base/pattern-color matrix (collected = full color, uncollected = dimmed). Hovering a cell
+ * renders the actual tropical fish for that variant via {@link InventoryScreen#drawEntity}
+ * (which brackets its own {@code context.draw()} flushes — the overlay-flush requirement is
+ * handled by vanilla). {@link ScreenLayout} decides where things go.
  */
 public class BucketlistScreen extends Screen {
 
@@ -33,53 +37,34 @@ public class BucketlistScreen extends Screen {
 			0xFF9D9D97, 0xFF169C9C, 0xFF8932B8, 0xFF3C44AA, 0xFF835432, 0xFF5E7C16, 0xFFB02E26, 0xFF1D1D21
 	};
 
-	private static final int CELL = 12;
-	private static final int GRID = TropicalFishVariant.COLORS * CELL; // 192
-
-	private int selectedType = -1; // a type index, or VIEW_OVERVIEW / VIEW_NAMED
-	private int hoveredVariant = -1;
-	private boolean missingOnly;
-	private boolean sideView;
-
-	private static final int TOGGLE_W = 92;
-	private static final int TOGGLE_H = 14;
-	private static final float SIDE_YAW = 90.0F; // broadside facing for the Side view
-	private int toggleX;
-	private int toggleY;
-	private int sideToggleX;
-	private int sideToggleY;
-
-	// Reused preview entity; re-variant it only when the shown variant changes.
-	private TropicalFishEntity previewFish;
-	private int previewVariant = Integer.MIN_VALUE;
-
-	private final int[] tabX = new int[TropicalFishVariant.TYPES];
-	private final int[] tabY = new int[TropicalFishVariant.TYPES];
-	private static final int TAB_W = 56;
-	private static final int TAB_H = 18;
 	private static final int TYPE_MAX = TropicalFishVariant.COLORS * TropicalFishVariant.COLORS; // 256
-
-	// Overview ("Global") view: shown when selectedType == VIEW_OVERVIEW.
-	private final int[] ovCellX = new int[TropicalFishVariant.TYPES];
-	private final int[] ovCellY = new int[TropicalFishVariant.TYPES];
-	private static final int OV_CELL_W = 86;
-	private static final int OV_CELL_H = 78;
+	private static final float SIDE_YAW = 90.0F; // broadside facing for the Side view
 
 	// Distinctive representative (baseColor, patternColor) per type for the overview icons —
 	// each type's iconic named-variety colours, indexed by type (Kob..Clayfish).
 	private static final int[] REP_BASE = {1, 11, 7, 9, 5, 6, 0, 1, 0, 10, 14, 0};
 	private static final int[] REP_PATTERN = {0, 7, 14, 6, 3, 3, 4, 7, 7, 4, 0, 14};
-	private static final int OV_BTN_W = 78;
-	private static final int OV_BTN_H = 14;
-	private int overviewBtnX;
-	private int overviewBtnY;
-	private int namedBtnX;
-	private int namedBtnY;
+
+	private final Settings settings = BucketlistClient.settings();
+	private ScreenLayout layout = ScreenLayout.of(320, 240); // replaced by init()
+
 	private static final int VIEW_OVERVIEW = -1;
 	private static final int VIEW_NAMED = -2;
 
+	private int selectedType = VIEW_OVERVIEW; // a type index, or one of the two views above
+	private int hoveredVariant = -1;
+
+	// Reused preview entity; re-variant it only when the shown variant changes.
+	private TropicalFishEntity previewFish;
+	private int previewVariant = Integer.MIN_VALUE;
+
 	public BucketlistScreen() {
 		super(Text.translatable("bucketlist.screen.title"));
+	}
+
+	@Override
+	protected void init() {
+		layout = ScreenLayout.of(this.width, this.height);
 	}
 
 	@Override
@@ -87,280 +72,231 @@ public class BucketlistScreen extends Screen {
 		super.render(context, mouseX, mouseY, delta);
 
 		CollectionStore store = BucketlistClient.store();
-		Set<Integer> collected = (store != null && store.isOpen()) ? store.collectedVariants() : Set.of();
-
-		int cx = this.width / 2;
 
 		// Header.
-		int named = 0;
-		for (int v : collected) {
-			if (NamedVarieties.isNamed(v)) {
-				named++;
-			}
+		int cx = this.width / 2;
+		int lineY = layout.compact() ? 5 : 8;
+		if (!layout.compact()) {
+			context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, lineY, 0xFFFFFF);
+			lineY += 12;
 		}
-		context.drawCenteredTextWithShadow(this.textRenderer, this.title, cx, 8, 0xFFFFFF);
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.translatable("bucketlist.progress.global", collected.size(), FishCatalog.totalVariants()), cx, 20, 0x55FFFF);
+				Text.translatable("bucketlist.progress.global", store.count(), FishCatalog.totalVariants()), cx, lineY, 0x55FFFF);
 		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.translatable("bucketlist.progress.named", named, FishCatalog.namedTotal()), cx, 31, 0xFFD55F);
+				Text.translatable("bucketlist.progress.named", store.namedCount(), FishCatalog.namedTotal()), cx, lineY + 11, 0xFFD55F);
 
-		// "Show: All / Missing" toggle (top-right).
-		toggleX = this.width - TOGGLE_W - 6;
-		toggleY = 6;
-		boolean toggleHover = mouseX >= toggleX && mouseX < toggleX + TOGGLE_W && mouseY >= toggleY && mouseY < toggleY + TOGGLE_H;
-		context.fill(toggleX, toggleY, toggleX + TOGGLE_W, toggleY + TOGGLE_H, toggleHover ? 0xFF333333 : 0xFF222222);
-		context.drawBorder(toggleX, toggleY, TOGGLE_W, TOGGLE_H, missingOnly ? 0xFF55AAFF : 0xFF000000);
-		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal("Show: " + (missingOnly ? "Missing" : "All")), toggleX + TOGGLE_W / 2, toggleY + 3, 0xFFFFFF);
+		drawButton(context, layout.overviewButton(), Text.translatable("bucketlist.screen.overview"),
+				mouseX, mouseY, selectedType == VIEW_OVERVIEW, 0xFFFFFFFF);
+		drawButton(context, layout.namedButton(), Text.translatable("bucketlist.screen.named").withColor(0xFFD700),
+				mouseX, mouseY, selectedType == VIEW_NAMED, 0xFFFFD700);
+		drawButton(context, layout.showButton(),
+				Text.translatable(settings.missingOnly ? "bucketlist.screen.show_missing" : "bucketlist.screen.show_all"),
+				mouseX, mouseY, settings.missingOnly, 0xFF55AAFF);
+		drawButton(context, layout.sideButton(),
+				Text.translatable(settings.sideView ? "bucketlist.screen.side_on" : "bucketlist.screen.side_off"),
+				mouseX, mouseY, settings.sideView, 0xFF55AAFF);
+		drawTabs(context, mouseX, mouseY, store);
 
-		// "Side: On/Off" toggle (below Show): lock fish to a straight broadside pose.
-		sideToggleX = this.width - TOGGLE_W - 6;
-		sideToggleY = toggleY + TOGGLE_H + 4;
-		boolean sideHover = mouseX >= sideToggleX && mouseX < sideToggleX + TOGGLE_W && mouseY >= sideToggleY && mouseY < sideToggleY + TOGGLE_H;
-		context.fill(sideToggleX, sideToggleY, sideToggleX + TOGGLE_W, sideToggleY + TOGGLE_H, sideHover ? 0xFF333333 : 0xFF222222);
-		context.drawBorder(sideToggleX, sideToggleY, TOGGLE_W, TOGGLE_H, sideView ? 0xFF55AAFF : 0xFF000000);
-		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal("Side: " + (sideView ? "On" : "Off")), sideToggleX + TOGGLE_W / 2, sideToggleY + 3, 0xFFFFFF);
-
-		// "Overview" and "Named" buttons (top-left).
-		overviewBtnX = 6;
-		overviewBtnY = 6;
-		boolean ovSel = selectedType == VIEW_OVERVIEW;
-		boolean ovHover = mouseX >= overviewBtnX && mouseX < overviewBtnX + OV_BTN_W && mouseY >= overviewBtnY && mouseY < overviewBtnY + OV_BTN_H;
-		context.fill(overviewBtnX, overviewBtnY, overviewBtnX + OV_BTN_W, overviewBtnY + OV_BTN_H, ovSel ? 0xFF4A4A4A : (ovHover ? 0xFF333333 : 0xFF222222));
-		context.drawBorder(overviewBtnX, overviewBtnY, OV_BTN_W, OV_BTN_H, ovSel ? 0xFFFFFFFF : 0xFF000000);
-		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Overview"), overviewBtnX + OV_BTN_W / 2, overviewBtnY + 3, 0xFFFFFF);
-
-		namedBtnX = overviewBtnX + OV_BTN_W + 4;
-		namedBtnY = 6;
-		boolean namedSel = selectedType == VIEW_NAMED;
-		boolean namedHover = mouseX >= namedBtnX && mouseX < namedBtnX + OV_BTN_W && mouseY >= namedBtnY && mouseY < namedBtnY + OV_BTN_H;
-		context.fill(namedBtnX, namedBtnY, namedBtnX + OV_BTN_W, namedBtnY + OV_BTN_H, namedSel ? 0xFF4A4A4A : (namedHover ? 0xFF333333 : 0xFF222222));
-		context.drawBorder(namedBtnX, namedBtnY, OV_BTN_W, OV_BTN_H, namedSel ? 0xFFFFD700 : 0xFF000000);
-		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal("Named"), namedBtnX + OV_BTN_W / 2, namedBtnY + 3, 0xFFD700);
-
-		int[] perType = new int[TropicalFishVariant.TYPES];
-		for (int v : collected) {
-			int t = TropicalFishVariant.unpack(v).typeIndex();
-			if (t >= 0 && t < perType.length) {
-				perType[t]++;
-			}
-		}
-		drawTabs(context, mouseX, mouseY, perType);
-
-		if (selectedType == VIEW_NAMED) {
-			drawNamed(context, mouseX, mouseY, collected);
-			return;
-		}
 		if (selectedType == VIEW_OVERVIEW) {
-			drawOverview(context, mouseX, mouseY, perType);
+			drawOverview(context, mouseX, mouseY, store);
 			return;
 		}
-
-		int gridX = cx - 150;
-		int gridY = 96;
-		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(TropicalFishVariant.TYPE_NAMES[selectedType] + " — " + perType[selectedType] + " / " + TYPE_MAX),
-				cx, gridY - 12, 0xFFFFFF);
-
+		if (selectedType == VIEW_NAMED) {
+			drawNamed(context, mouseX, mouseY, store.collectedVariants());
+			return;
+		}
 		hoveredVariant = -1;
-		drawGrid(context, mouseX, mouseY, collected, gridX, gridY);
-		drawPreview(context, mouseX, mouseY, collected, gridX, gridY);
+		drawGrid(context, mouseX, mouseY, store.collectedVariants());
+		drawPreview(context, mouseX, mouseY, store);
 	}
 
-	private void drawOverview(DrawContext context, int mouseX, int mouseY, int[] perType) {
-		int cols = 4;
-		int gap = 6;
-		int totalW = cols * OV_CELL_W + (cols - 1) * gap;
-		int startX = this.width / 2 - totalW / 2;
-		int startY = 98;
+	private void drawButton(DrawContext context, Rect r, Text label, int mouseX, int mouseY, boolean on, int onBorder) {
+		context.fill(r.x(), r.y(), r.right(), r.bottom(), r.contains(mouseX, mouseY) ? 0xFF333333 : 0xFF222222);
+		context.drawBorder(r.x(), r.y(), r.w(), r.h(), on ? onBorder : 0xFF000000);
+		drawFitted(context, label, r.centerX(), r.y() + (r.h() - 8) / 2, r.w() - 4, 0xFFFFFF);
+	}
 
+	/** Centered text, scaled down if it is wider than {@code maxWidth}. */
+	private void drawFitted(DrawContext context, Text text, int centerX, int y, int maxWidth, int color) {
+		int w = this.textRenderer.getWidth(text);
+		if (w <= maxWidth) {
+			context.drawCenteredTextWithShadow(this.textRenderer, text, centerX, y, color);
+			return;
+		}
+		float scale = maxWidth / (float) w;
+		context.getMatrices().push();
+		context.getMatrices().translate(centerX, y + 4 * (1 - scale), 0);
+		context.getMatrices().scale(scale, scale, 1);
+		context.drawCenteredTextWithShadow(this.textRenderer, text, 0, 0, color);
+		context.getMatrices().pop();
+	}
+
+	/** Text starting at {@code x}, scaled down if it is wider than {@code maxWidth}. */
+	private void drawFittedLeft(DrawContext context, Text text, int x, int y, int maxWidth, int color) {
+		drawFitted(context, text, x + Math.min(this.textRenderer.getWidth(text), maxWidth) / 2, y, maxWidth, color);
+	}
+
+	private static void drawProgressBar(DrawContext context, int x, int y, int w, int count) {
+		context.fill(x, y, x + w, y + 3, 0xFF101010);
+		int fill = Math.round(w * (count / (float) TYPE_MAX));
+		if (fill > 0) {
+			context.fill(x, y, x + fill, y + 3, count >= TYPE_MAX ? 0xFF55FF55 : 0xFF55AAFF);
+		}
+	}
+
+	private void drawFish(DrawContext context, int variant, int x1, int y1, int x2, int y2, int size, int mouseX, int mouseY) {
+		ensurePreviewFish(variant);
+		if (previewFish == null) {
+			return;
+		}
+		if (settings.sideView) {
+			renderFishSide(context, x1, y1, x2, y2, size, previewFish);
+		} else {
+			InventoryScreen.drawEntity(context, x1, y1, x2, y2, size, 0.0F, mouseX, mouseY, previewFish);
+		}
+	}
+
+	private void drawOverview(DrawContext context, int mouseX, int mouseY, CollectionStore store) {
 		for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
-			int col = i % cols;
-			int row = i / cols;
-			int x = startX + col * (OV_CELL_W + gap);
-			int y = startY + row * (OV_CELL_H + gap);
-			ovCellX[i] = x;
-			ovCellY[i] = y;
-
-			boolean hover = mouseX >= x && mouseX < x + OV_CELL_W && mouseY >= y && mouseY < y + OV_CELL_H;
-			boolean complete = perType[i] >= TYPE_MAX;
-			int midX = x + OV_CELL_W / 2;
-			context.fill(x, y, x + OV_CELL_W, y + OV_CELL_H, hover ? 0xFF2A2A2A : 0xFF1A1A1A);
-			context.drawBorder(x, y, OV_CELL_W, OV_CELL_H, complete ? 0xFF55FF55 : (hover ? 0xFFFFFFFF : 0xFF000000));
+			Rect r = layout.cards().get(i);
+			int count = store.typeCount(i);
+			boolean hover = r.contains(mouseX, mouseY);
+			boolean complete = count >= TYPE_MAX;
+			context.fill(r.x(), r.y(), r.right(), r.bottom(), hover ? 0xFF2A2A2A : 0xFF1A1A1A);
+			context.drawBorder(r.x(), r.y(), r.w(), r.h(), complete ? 0xFF55FF55 : (hover ? 0xFFFFFFFF : 0xFF000000));
 
 			// Name + count, centered at the top.
 			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(TropicalFishVariant.TYPE_NAMES[i]),
-					midX, y + 4, complete ? 0x55FF55 : 0xFFFFFF);
-			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(perType[i] + " / " + TYPE_MAX),
-					midX, y + 15, 0xC0C0C0);
+					r.centerX(), r.y() + 4, complete ? 0x55FF55 : 0xFFFFFF);
+			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(count + " / " + TYPE_MAX),
+					r.centerX(), r.y() + 14, 0xC0C0C0);
 
 			// Big centered representative fish (the type's iconic colours).
-			int size = i / TropicalFishVariant.PATTERNS;
-			int pattern = i % TropicalFishVariant.PATTERNS;
-			ensurePreviewFish(new TropicalFishVariant(size, pattern, REP_BASE[i], REP_PATTERN[i]).pack());
-			if (previewFish != null) {
-				int fx1 = x + 8;
-				int fy1 = y + 27;
-				int fx2 = x + OV_CELL_W - 8;
-				int fy2 = y + OV_CELL_H - 9;
-				if (sideView) {
-					renderFishSide(context, fx1, fy1, fx2, fy2, 70, previewFish);
-				} else {
-					InventoryScreen.drawEntity(context, fx1, fy1, fx2, fy2, 70, 0.0F, mouseX, mouseY, previewFish);
-				}
-			}
+			int variant = new TropicalFishVariant(i / TropicalFishVariant.PATTERNS, i % TropicalFishVariant.PATTERNS,
+					REP_BASE[i], REP_PATTERN[i]).pack();
+			int fishTop = r.y() + 24;
+			int fishBottom = r.bottom() - 8;
+			int size = Math.min(70, (fishBottom - fishTop) * 5 / 3);
+			drawFish(context, variant, r.x() + 8, fishTop, r.right() - 8, fishBottom, size, mouseX, mouseY);
 
-			int barX = x + 6;
-			int barY = y + OV_CELL_H - 6;
-			int barW = OV_CELL_W - 12;
-			context.fill(barX, barY, barX + barW, barY + 3, 0xFF101010);
-			int fill = Math.round(barW * (perType[i] / (float) TYPE_MAX));
-			if (fill > 0) {
-				context.fill(barX, barY, barX + fill, barY + 3, complete ? 0xFF55FF55 : 0xFF55AAFF);
-			}
+			drawProgressBar(context, r.x() + 6, r.bottom() - 6, r.w() - 12, count);
 		}
 	}
 
-	private void drawTabs(DrawContext context, int mouseX, int mouseY, int[] perType) {
-		int perRow = 6;
-		int rowW = perRow * (TAB_W + 2) - 2;
-		int startX = this.width / 2 - rowW / 2;
-		for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
-			int col = i % perRow;
-			int row = i / perRow;
-			int x = startX + col * (TAB_W + 2);
-			int y = 44 + row * (TAB_H + 2);
-			tabX[i] = x;
-			tabY[i] = y;
-
-			boolean sel = i == selectedType;
-			boolean hover = mouseX >= x && mouseX < x + TAB_W && mouseY >= y && mouseY < y + TAB_H;
-			boolean complete = perType[i] >= TYPE_MAX;
-			int bg = sel ? 0xFF4A4A4A : (hover ? 0xFF333333 : 0xFF222222);
-			context.fill(x, y, x + TAB_W, y + TAB_H, bg);
-			context.drawBorder(x, y, TAB_W, TAB_H, sel ? 0xFFFFFFFF : 0xFF000000);
-			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(TropicalFishVariant.TYPE_NAMES[i]),
-					x + TAB_W / 2, y + 3, sel ? 0xFFFFFF : (complete ? 0x55FF55 : 0xC0C0C0));
-
-			// Per-type progress bar.
-			int barX = x + 3;
-			int barY = y + TAB_H - 5;
-			int barW = TAB_W - 6;
-			context.fill(barX, barY, barX + barW, barY + 3, 0xFF101010);
-			int fill = Math.round(barW * (perType[i] / (float) TYPE_MAX));
-			if (fill > 0) {
-				context.fill(barX, barY, barX + fill, barY + 3, complete ? 0xFF55FF55 : 0xFF55AAFF);
-			}
-		}
-	}
-
+	/** The 22 named varieties as a checklist: the fish, its vanilla name, and whether it is collected. */
 	private void drawNamed(DrawContext context, int mouseX, int mouseY, Set<Integer> collected) {
-		int cx = this.width / 2;
-		int have = 0;
-		for (int variant : NamedVarieties.PACKED) {
-			if (collected.contains(variant)) {
-				have++;
-			}
-		}
-		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal("Named Varieties — " + have + " / " + NamedVarieties.total()), cx, 84, 0xFFD700);
-		// Two columns of 11, filled top to bottom; the row size is fixed, not fitted to the window.
-		int rows = 11;
-		int colW = 210;
-		int rowH = 28;
-		int startX = cx - colW;
-		int startY = 98;
 		for (int i = 0; i < NamedVarieties.total(); i++) {
-			int col = i / rows;
-			int row = i % rows;
-			int x = startX + col * colW;
-			int y = startY + row * rowH;
-			int w = colW - 6;
-			int h = rowH - 2;
+			Rect r = layout.named().get(i);
 			int variant = NamedVarieties.PACKED.get(i);
 			boolean got = collected.contains(variant);
-			boolean hover = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
-			context.fill(x, y, x + w, y + h, hover ? 0xFF2A2A2A : 0xFF161616);
-			context.drawBorder(x, y, w, h, got ? 0xFF55FF55 : 0xFF000000);
-			// Fish on the left, always broadside here (the "Side" toggle has no effect).
+			if (settings.missingOnly && got) {
+				context.fill(r.x(), r.y(), r.right(), r.bottom(), 0xFF181818); // an empty slot, as in the grid
+				continue;
+			}
+			context.fill(r.x(), r.y(), r.right(), r.bottom(), r.contains(mouseX, mouseY) ? 0xFF2A2A2A : 0xFF161616);
+			context.drawBorder(r.x(), r.y(), r.w(), r.h(), got ? 0xFF55FF55 : 0xFF000000);
+
+			// Always broadside: a row is too low for a fish that turns towards the mouse.
+			int fishW = Math.max(22, r.h() + 4);
 			ensurePreviewFish(variant);
 			if (previewFish != null) {
-				renderFishSide(context, x + 2, y + 2, x + 32, y + h - 2, 30, previewFish);
+				renderFishSide(context, r.x() + 2, r.y() + 1, r.x() + 2 + fishW, r.bottom() - 1, fishW, previewFish);
 			}
-			context.drawTextWithShadow(this.textRenderer, Text.translatable(NamedVarieties.nameKey(variant)), x + 36, y + 4, got ? 0x55FF55 : 0xFFD700);
-			context.drawTextWithShadow(this.textRenderer, Text.literal(got ? "Collected" : "Not collected"),
-					x + 36, y + 15, got ? 0x55FF55 : 0x808080);
-		}
-	}
 
-	private void drawGrid(DrawContext context, int mouseX, int mouseY, Set<Integer> collected, int gridX, int gridY) {
-		int size = selectedType / TropicalFishVariant.PATTERNS;
-		int pattern = selectedType % TropicalFishVariant.PATTERNS;
-
-		for (int base = 0; base < TropicalFishVariant.COLORS; base++) {
-			for (int pc = 0; pc < TropicalFishVariant.COLORS; pc++) {
-				int x = gridX + pc * CELL;
-				int y = gridY + base * CELL;
-				int variant = new TropicalFishVariant(size, pattern, base, pc).pack();
-				boolean got = collected.contains(variant);
-
-				if (missingOnly && got) {
-					// In the missing-only view, collected variants become empty slots.
-					context.fill(x, y, x + CELL, y + CELL, 0xFF181818);
-				} else {
-					context.fill(x, y, x + CELL, y + CELL, DYE_RGB[base]);
-					context.fill(x + 3, y + 3, x + CELL - 3, y + CELL - 3, DYE_RGB[pc]);
-					if (!missingOnly && !got) {
-						context.fill(x, y, x + CELL, y + CELL, 0xC8101010); // dim uncollected in the full view
-					}
-					if (NamedVarieties.isNamed(variant)) {
-						context.fill(x + CELL - 4, y + 1, x + CELL - 1, y + 4, 0xFFFFD700); // gold corner = named variety
-					}
-				}
-
-				boolean hover = mouseX >= x && mouseX < x + CELL && mouseY >= y && mouseY < y + CELL;
-				if (hover) {
-					hoveredVariant = variant;
-					context.drawBorder(x, y, CELL, CELL, 0xFFFFFFFF);
-				}
-			}
-		}
-	}
-
-	private void drawPreview(DrawContext context, int mouseX, int mouseY, Set<Integer> collected, int gridX, int gridY) {
-		int size = selectedType / TropicalFishVariant.PATTERNS;
-		int pattern = selectedType % TropicalFishVariant.PATTERNS;
-		int shown = hoveredVariant >= 0 ? hoveredVariant : new TropicalFishVariant(size, pattern, 0, 0).pack();
-
-		int boxX = gridX + GRID + 16;
-		int boxY = gridY;
-		int boxW = 96;
-		int boxH = 120;
-		context.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xC0000000);
-		context.drawBorder(boxX, boxY, boxW, boxH, 0xFF555555);
-
-		ensurePreviewFish(shown);
-		if (previewFish != null) {
-			int fx1 = boxX + 6;
-			int fy1 = boxY + 6;
-			int fx2 = boxX + boxW - 6;
-			int fy2 = boxY + boxH - 22;
-			if (sideView) {
-				renderFishSide(context, fx1, fy1, fx2, fy2, 80, previewFish);
+			Text name = Text.translatable(NamedVarieties.nameKey(variant));
+			int nameColor = got ? 0x55FF55 : 0xFFD700;
+			int textX = r.x() + fishW + 6;
+			int textW = r.right() - 4 - textX;
+			if (r.h() >= ScreenLayout.TWO_LINE_ROW) {
+				int lineH = Math.min(11, r.h() / 2 - 1);
+				int textY = r.y() + (r.h() - lineH - 7) / 2;
+				drawFittedLeft(context, name, textX, textY, textW, nameColor);
+				drawFittedLeft(context, Text.translatable(got ? "bucketlist.screen.collected" : "bucketlist.screen.not_collected"),
+						textX, textY + lineH, textW, got ? 0x55FF55 : 0x808080);
 			} else {
-				InventoryScreen.drawEntity(context, fx1, fy1, fx2, fy2, 80, 0.0F, mouseX, mouseY, previewFish);
+				// No room for the words: a box that is filled once collected says the same.
+				drawFittedLeft(context, name, textX, r.y() + (r.h() - 7) / 2, textW - 10, nameColor);
+				int boxX = r.right() - 11;
+				int boxY = r.y() + (r.h() - 7) / 2;
+				context.drawBorder(boxX, boxY, 7, 7, got ? 0xFF55FF55 : 0xFF808080);
+				if (got) {
+					context.fill(boxX + 2, boxY + 2, boxX + 5, boxY + 5, 0xFF55FF55);
+				}
 			}
 		}
+	}
 
-		// Hovered/selected variant label + status, centered under the grid.
+	private void drawTabs(DrawContext context, int mouseX, int mouseY, CollectionStore store) {
+		for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
+			Rect r = layout.tabs().get(i);
+			int count = store.typeCount(i);
+			boolean sel = i == selectedType;
+			int bg = sel ? 0xFF4A4A4A : (r.contains(mouseX, mouseY) ? 0xFF333333 : 0xFF222222);
+			context.fill(r.x(), r.y(), r.right(), r.bottom(), bg);
+			context.drawBorder(r.x(), r.y(), r.w(), r.h(), sel ? 0xFFFFFFFF : 0xFF000000);
+			drawFitted(context, Text.literal(TropicalFishVariant.TYPE_NAMES[i]), r.centerX(), r.y() + (r.h() - 12) / 2, r.w() - 4,
+					sel ? 0xFFFFFF : (count >= TYPE_MAX ? 0x55FF55 : 0xC0C0C0));
+			drawProgressBar(context, r.x() + 3, r.bottom() - 5, r.w() - 6, count);
+		}
+	}
+
+	private void drawGrid(DrawContext context, int mouseX, int mouseY, Set<Integer> collected) {
+		int cell = layout.cell();
+		int inset = Math.max(1, cell / 4);
+		for (FishCatalog.Leaf leaf : FishCatalog.types().get(selectedType).leaves()) {
+			int x = layout.grid().x() + leaf.patternColor() * cell;
+			int y = layout.grid().y() + leaf.baseColor() * cell;
+			boolean got = collected.contains(leaf.variant());
+
+			if (settings.missingOnly && got) {
+				// In the missing-only view, collected variants become empty slots.
+				context.fill(x, y, x + cell, y + cell, 0xFF181818);
+			} else {
+				context.fill(x, y, x + cell, y + cell, DYE_RGB[leaf.baseColor()]);
+				context.fill(x + inset, y + inset, x + cell - inset, y + cell - inset, DYE_RGB[leaf.patternColor()]);
+				if (!settings.missingOnly && !got) {
+					context.fill(x, y, x + cell, y + cell, 0xC8101010); // dim uncollected in the full view
+				}
+				if (leaf.named()) {
+					context.fill(x + cell - 4, y + 1, x + cell - 1, y + 4, 0xFFFFD700); // gold corner = named variety
+				}
+			}
+
+			if (mouseX >= x && mouseX < x + cell && mouseY >= y && mouseY < y + cell) {
+				hoveredVariant = leaf.variant();
+				context.drawBorder(x, y, cell, cell, 0xFFFFFFFF);
+			}
+		}
+	}
+
+	/** The box beside the grid: type progress, the live fish, and what it is. */
+	private void drawPreview(DrawContext context, int mouseX, int mouseY, CollectionStore store) {
+		Rect r = layout.panel();
+		context.fill(r.x(), r.y(), r.right(), r.bottom(), 0xC0000000);
+		context.drawBorder(r.x(), r.y(), r.w(), r.h(), 0xFF555555);
+
+		int count = store.typeCount(selectedType);
+		int textW = r.w() - 6;
+		drawFitted(context, Text.literal(TropicalFishVariant.TYPE_NAMES[selectedType] + " — " + count + " / " + TYPE_MAX),
+				r.centerX(), r.y() + 5, textW, count >= TYPE_MAX ? 0x55FF55 : 0xFFFFFF);
+
+		int shown = hoveredVariant >= 0 ? hoveredVariant
+				: FishCatalog.types().get(selectedType).leaves().get(0).variant();
+		int linesY = r.bottom() - 46;
+		drawFish(context, shown, r.x() + 6, r.y() + 16, r.right() - 6, linesY - 2, 80, mouseX, mouseY);
+
 		TropicalFishVariant tv = TropicalFishVariant.unpack(shown);
-		boolean got = collected.contains(shown);
-		String name = tv.describe() + (NamedVarieties.isNamed(shown) ? "  (named)" : "");
-		int labelY = gridY + GRID + 8;
-		context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(name), this.width / 2, labelY, got ? 0x55FF55 : 0xC0C0C0);
-		context.drawCenteredTextWithShadow(this.textRenderer,
-				Text.literal(got ? "Collected" : "Not collected"), this.width / 2, labelY + 11, got ? 0x55FF55 : 0x808080);
+		String nameKey = NamedVarieties.nameKey(shown);
+		if (nameKey != null) {
+			drawFitted(context, Text.translatable(nameKey), r.centerX(), linesY, textW, 0xFFD55F);
+		}
+		drawFitted(context, Text.translatable("bucketlist.screen.base", TropicalFishVariant.COLOR_NAMES[tv.baseColor()]),
+				r.centerX(), linesY + 11, textW, 0xC0C0C0);
+		drawFitted(context, Text.translatable("bucketlist.screen.pattern", TropicalFishVariant.COLOR_NAMES[tv.patternColor()]),
+				r.centerX(), linesY + 22, textW, 0xC0C0C0);
+		boolean got = store.collectedVariants().contains(shown);
+		drawFitted(context, Text.translatable(got ? "bucketlist.screen.collected" : "bucketlist.screen.not_collected"),
+				r.centerX(), linesY + 33, textW, got ? 0x55FF55 : 0x808080);
 	}
 
 	private void ensurePreviewFish(int variant) {
@@ -408,37 +344,41 @@ public class BucketlistScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
-		if (mouseX >= toggleX && mouseX < toggleX + TOGGLE_W && mouseY >= toggleY && mouseY < toggleY + TOGGLE_H) {
-			missingOnly = !missingOnly;
+		if (layout.showButton().contains(mouseX, mouseY)) {
+			settings.missingOnly = !settings.missingOnly;
+			settings.save();
 			return true;
 		}
-		if (mouseX >= sideToggleX && mouseX < sideToggleX + TOGGLE_W && mouseY >= sideToggleY && mouseY < sideToggleY + TOGGLE_H) {
-			sideView = !sideView;
+		if (layout.sideButton().contains(mouseX, mouseY)) {
+			settings.sideView = !settings.sideView;
+			settings.save();
 			return true;
 		}
-		if (mouseX >= overviewBtnX && mouseX < overviewBtnX + OV_BTN_W && mouseY >= overviewBtnY && mouseY < overviewBtnY + OV_BTN_H) {
+		if (layout.overviewButton().contains(mouseX, mouseY)) {
 			selectedType = VIEW_OVERVIEW;
 			return true;
 		}
-		if (mouseX >= namedBtnX && mouseX < namedBtnX + OV_BTN_W && mouseY >= namedBtnY && mouseY < namedBtnY + OV_BTN_H) {
+		if (layout.namedButton().contains(mouseX, mouseY)) {
 			selectedType = VIEW_NAMED;
 			return true;
 		}
-		if (selectedType == VIEW_OVERVIEW) {
-			for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
-				if (mouseX >= ovCellX[i] && mouseX < ovCellX[i] + OV_CELL_W && mouseY >= ovCellY[i] && mouseY < ovCellY[i] + OV_CELL_H) {
-					selectedType = i;
-					return true;
-				}
-			}
-		}
 		for (int i = 0; i < TropicalFishVariant.TYPES; i++) {
-			if (mouseX >= tabX[i] && mouseX < tabX[i] + TAB_W && mouseY >= tabY[i] && mouseY < tabY[i] + TAB_H) {
+			if (layout.tabs().get(i).contains(mouseX, mouseY)
+					|| (selectedType == VIEW_OVERVIEW && layout.cards().get(i).contains(mouseX, mouseY))) {
 				selectedType = i;
 				return true;
 			}
 		}
 		return super.mouseClicked(mouseX, mouseY, button);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (BucketlistClient.isOpenKey(keyCode, scanCode)) {
+			this.close();
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	@Override
