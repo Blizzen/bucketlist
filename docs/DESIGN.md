@@ -10,7 +10,7 @@ A client-only mod **cannot grant real Minecraft advancements** — advancements 
 server-authoritative (the server owns the tree, the criteria, and the toasts). So "the same
 effect as the TropicalFish datapack" is re-implemented entirely client-side as a **personal
 collection tracker**: the mod watches what you collect locally, stores progress in a client
-file, and renders its own advancement-style screen and toasts. No reliance on server
+file, and renders its own collection screen and toasts. No reliance on server
 advancements at all.
 
 ## 2. Decisions (from the design interview)
@@ -21,13 +21,13 @@ advancements at all.
 | Platform | **Fabric, MC 1.21.4** (matches the author's stack and live servers). Single-version, no Stonecutter. |
 | Catch trigger | **Bucketing** — a *Bucket of Tropical Fish* (mirrors the datapack's `filled_bucket`/`inventory_changed` semantics). |
 | Detection fidelity | **(A) inventory scan** — "variants collected" (any bucket that passes through), not strict "personally caught". Robust on laggy servers. |
-| Persistence scope | **Per-server** (multiplayer: `host:port`; singleplayer: world folder), mirroring the datapack's per-world nature. First-collected timestamp stamped per variant. |
+| Persistence scope | **Per-server** (see §3 "Which file"), mirroring the datapack's per-world nature. First-collected timestamp stamped per variant. |
 | Completion | **Dual goal**: 22 named varieties **and** the full 3,072. Organized by the 12 types (2 shapes x 6 patterns), each a 16x16 base/pattern-color grid. |
-| UI fidelity | **Clone the vanilla advancement screen** (dirt bg, `task`/`goal`/`challenge` frames, connecting lines, tree walk, toasts), with **procedural live-fish icons** (no shipped textures). |
+| UI | **Overview of the 12 types + a checklist of the 22 named varieties + a 16×16 color grid per type**, with **live-rendered fish** (no shipped textures). *Revised*: the original plan was a clone of the vanilla advancement screen (dirt background, frames, connecting lines), but 256 leaves per type read far better as a base × pattern color matrix than as a tree. |
 | Content format | **Generated in code** (`FishCatalog`), no data files. *Revised 2026-06-26*: the original plan was a generic advancement-JSON engine (so packs could be authored in an advancement editor), but a datapack-shaped format on a *client* mod caused confusion and a real footgun (see §6), and the fish set is purely combinatorial so it needs no authoring. Bucketlist is a standalone client mod, not a datapack engine. Any "import an advancement-editor pack" feature, if ever wanted, becomes a clearly-separate optional extra the mod parses itself — never a server datapack. |
-| Inventory scope | **(B) deep scan** — player inventory **+** the `container` component of any held shulker box (no need to open it) **+** any open container screen. Stash-hunter friendly. |
-| Entry + feedback | **Configurable keybind** to open (bound in vanilla Controls; unbound by default) **+ tiered/coalesced toasts** (single new variant → one toast; bulk scan → one "+N" summary + row/type/named/challenge completion toasts). |
-| Settings | **Auto-generated** settings file with sane defaults (`config/bucketlist.json`); editable but never required. Plug-and-play: install jar → press keybind → works. The user never authors any file. |
+| Inventory scope | **(B) deep scan** — player inventory **+** any open container screen **+** the contents of any shulker box or bundle in either (no need to open it). Stash-hunter friendly. |
+| Entry + feedback | **Configurable keybind** to open (bound in vanilla Controls; unbound by default) **+ tiered/coalesced toasts** (single new variant → one toast; bulk scan → one "+N" summary; plus one toast for the biggest goal completed: everything > named > type > row). |
+| Settings | **Auto-generated** settings file with sane defaults (`config/bucketlist.json`: toasts, diagnostics, and the screen's two view toggles); editable but never required. Plug-and-play: install jar → press keybind → works. The user never authors any file. |
 | Naming / license | **`Bucketlist`** (modid `bucketlist`), **GPL-3.0-or-later**, public repo under `Blizzen`, crediting the MIT original. Strict semver, `0.MINOR.PATCH`, no `-alpha`/`-beta` suffixes. |
 
 ## 3. Architecture
@@ -36,6 +36,7 @@ advancements at all.
 online.blizzen.bucketlist
   Bucketlist            constants (MOD_ID, LOGGER)
   BucketlistClient      ClientModInitializer: keybind + tick hook; store lifecycle; scan→store→toast
+  Settings              config/bucketlist.json
   variant/
     TropicalFishVariant pack/unpack the variant int; type indexing; names; describe()
     NamedVarieties      the 22 named varieties (from TropicalFishEntity.COMMON_VARIANTS)
@@ -44,43 +45,75 @@ online.blizzen.bucketlist
   detect/
     CollectionScanner   deep-scan → ScanResult (set of packed variant ints)
     ScanResult
-    Diagnostics         JSONL scan events for debugging
+    Diagnostics         JSONL scan events for debugging (off by default)
   store/
-    CollectionStore     per-server JSON persistence
+    CollectionStore     per-server JSON persistence, live counts
+    ServerKey           which server/world this is, and its file name
+    JsonFiles           atomic writes; sets unreadable files aside
   toast/
+    Milestones          which rows/types/goals a batch of finds completed
     ToastQueue          tiered + coalesced toast feedback (vanilla SystemToast)
   ui/
-    BucketlistScreen    advancement-style screen with procedural fish icons (renders FishCatalog)
+    BucketlistScreen    overview, Named checklist, tabs, color grid and live fish (renders FishCatalog)
+    ScreenLayout        positions for a given window size, down to 320×240
 ```
 
-Data flow each tick / inventory change:
+Data flow, once a second and whenever a container screen closes (so a chest opened for less
+than a second still counts):
 `CollectionScanner.scan()` → `ScanResult` → `CollectionStore` records newly-collected
 variants → debounced `ToastQueue` emits feedback → `BucketlistScreen` renders `FishCatalog`
 against the store's collected set.
 
+Everything runs on the client thread. Fabric may raise the `DISCONNECT` event on the network
+thread, and the game drops tasks queued from there while disconnecting, so leaving a server is
+noticed in the client tick instead (the active connection is no longer the one that opened the
+store).
+
+### Which file
+
+| Where you are | Identity | Why |
+| --- | --- | --- |
+| Multiplayer | lower-case address without the default port | `Example.com` and `example.com:25565` are one server. |
+| Singleplayer | save **folder** | Two worlds can share a display name. |
+| Realm | realm name | A realm's address changes between sessions. |
+| LAN | advertised "Owner - World" name | The port is random each time. |
+
+The file is `config/bucketlist/<identity>.json`. When the identity has characters that are not
+safe in a file name they become `_` and a short hash is added, so two places never share a file.
+Files from earlier builds (which used the raw address or the world's display name) are merged in
+the first time that place is opened and renamed to `*.migrated`.
+
+Saving writes a temporary file and swaps it in, after copying the previous version to `.bak`. A
+file that cannot be read is renamed to `.corrupt` and the backup is loaded instead.
+
 ### The fish collection (mirrors AntoninHuaut/TropicalFish), generated in code
 
 `FishCatalog` builds 12 types (2 sizes × 6 patterns), each a 16×16 base/pattern-color grid =
-3072 variants, flagging the 22 named ones. The screen presents a Global overview tab plus one
-tab per type; "collected" is read from the per-server store. No JSON, no datapack, no files.
+3072 variants, flagging the 22 named ones. The screen presents an overview, the Named checklist
+and one tab per type; "collected" is read from the per-server store. No JSON, no datapack, no files.
 
-## 4. MVP (v0.1) and what's deferred
+## 4. What each version has, and what's deferred
 
-**v0.1:**
-1. Fabric 1.21.4 skeleton, modid `bucketlist`, GPLv3. ✅
-2. `FishCatalog`: the 3072-variant collection generated in code. ✅
-3. Deep-scan detector (player inv + held shulkers + open container). ✅
-4. Per-server persistence JSON. ✅
-5. Tiered + debounced toasts. ✅
-6. Live collection counts in the screen. ✅ (interim)
-7. Advancement-style screen (tabs, tree, frames, lines, procedural fish icons) rendering
-   `FishCatalog` against the store. ◑ **next slice** — keybind + interim count screen in place.
+**v0.1.0** (released 2026-06-27):
+- `FishCatalog`: the 3072-variant collection generated in code.
+- Deep-scan detector: player inventory + open container + shulker boxes in them.
+- Per-server persistence JSON.
+- Debounced toasts: a new variant, a "+N" summary, all 22 named, all 3,072.
+- Collection screen: overview, tabs, color grid, Named checklist, live fish.
+
+**v0.2.0:**
+- Save files that survive crashes and damage, and one identity per place (§3 "Which file").
+- Fish in bundles and in chests opened for less than a second.
+- Toasts for named varieties, completed rows and completed types.
+- The whole screen fits every GUI scale and remembers its two view toggles.
+- Settings file.
 
 **Deferred / dropped:**
 - ~~Generic advancement-JSON engine + advancement-editor packs~~ — dropped from the core
   (see §2 "Content format"); could return later as an optional, clearly-separate extra.
 - Entity-sighting "seen" tier; stricter "personally caught" sub-stat.
-- Modrinth/CurseForge distribution; multi-version / other loaders.
+- Modrinth/CurseForge distribution; multi-version / other loaders. `fabric.mod.json` therefore
+  accepts exactly Minecraft 1.21.4: a mod built for it does not run on later 1.21.x versions.
 
 ## 5. Implementation notes
 
@@ -88,9 +121,14 @@ tab per type; "collected" is read from the per-server store. No JSON, no datapac
   screen (`Screen`), keybind (`KeyBindingHelper`), persistence (file IO) all use Fabric API
   + client hooks. Nothing in the fragile-`@Inject` risk class. Add a mixin later only if
   needed, and runtime-test it.
-- **Overlay flush.** The screen draws entity icons over GUI content — needs the
-  `context.draw()` + `entityVertexConsumers.draw()` flush BEFORE and AFTER each batch;
-  z-test alone is unreliable across 1.21.4 GUI render layers.
+- **Overlay flush.** The screen draws entities over GUI content, which needs a `context.draw()`
+  flush before and after each one; z-test alone is unreliable across 1.21.4 GUI render layers.
+  `InventoryScreen.drawEntity` does this, so all fish go through it.
+- **Small windows.** 1080p at the default GUI scale is only 480×270 scaled pixels, and the
+  minimum is 320×240. All positions come from `ScreenLayout`, whose test checks every size from
+  320×240 to 1000×600 for overflow and overlap.
+- **Item data is untrusted.** It comes from the server, so variants outside the 3,072 are ignored
+  and nested containers are read to a fixed depth.
 - **No required files; no data files at all.** The mod writes only its own settings +
   per-server save data (with defaults). It ships **no** advancement/datapack content — the
   fish collection is `FishCatalog` in code.
@@ -120,5 +158,4 @@ All three were confirmed by reading `net.minecraft.entity.passive.TropicalFishEn
 - **The 22 named varieties** ✅ — `COMMON_VARIANTS` gives the exact set; baked into
   `online.blizzen.bucketlist.variant.NamedVarieties`.
 
-Remaining (only matters for editor round-tripping; the engine renders its own visuals):
-advancement `display.icon` / `background` schema for 1.21.4.
+`VanillaParityTest` keeps all three checked against the game on every build.
