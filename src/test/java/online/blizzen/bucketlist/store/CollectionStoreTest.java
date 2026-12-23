@@ -175,6 +175,15 @@ class CollectionStoreTest {
 		assertEquals(Set.of(0, 1, 256), reopen(SERVER));
 	}
 
+	/** The game converts such an address, but v0.1.0 named the file after what had been typed. */
+	@Test
+	void findsTheOldFileOfAnAddressTheGameConverts() throws IOException {
+		Files.writeString(dir.resolve("m_ller.de.json"), "{ \"variants\": { \"0\": 5 } }");
+		Files.writeString(dir.resolve("m_ller.de_25566.json"), "{ \"variants\": { \"1\": 5 } }");
+		assertEquals(Set.of(0), reopen(ServerKey.multiplayer("m\u00fcller.de", "xn--mller-kva.de", 25565)));
+		assertEquals(Set.of(1), reopen(ServerKey.multiplayer("m\u00fcller.de:25566", "xn--mller-kva.de", 25566)));
+	}
+
 	@Test
 	void everyWorldThatSharedAnOldFileGetsIt() throws IOException {
 		Files.writeString(dir.resolve("singleplayer_New_World.json"), "{ \"variants\": { \"0\": 5 } }");
