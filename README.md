@@ -51,7 +51,7 @@ Settings are in `config/bucketlist.json`, created on first start. You never need
 | Getting "the same effect" client-side | A self-owned collection tracker that owns 100% of its data — no server advancements, no datapack. |
 | What counts as "caught" | Collecting a **Bucket of Tropical Fish** (its variant is read from the item's `bucket_entity_data`). |
 | Where it looks | Deep scan: player inventory **+** any open container (great for stash hunting) **+** the contents of shulker boxes and bundles in either. |
-| Progress storage | One JSON file per server or world, managed by the mod in `config/bucketlist/`. The previous version is kept as `.bak`, and a damaged file is set aside as `.corrupt`, never overwritten. To start over on a server, delete its `.json`. |
+| Progress storage | One JSON file per server or world, managed by the mod in `config/bucketlist/`. The previous version is kept as `.bak`, and a damaged file is set aside as `.corrupt`, never overwritten. To start over somewhere, close the game and delete both its `.json` and its `.json.bak`, and the file v0.1.0 left for it, if any: they are all merged. |
 | The UI | An overview of the 12 types, a checklist of the 22 named varieties and a color grid per type, with **live rendered fish** — no shipped textures. |
 | The fish data | Generated in code (`FishCatalog`): 12 types × 16 × 16 = 3,072 variants. No JSON, no data files. |
 
