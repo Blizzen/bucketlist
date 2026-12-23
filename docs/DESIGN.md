@@ -132,7 +132,9 @@ and one tab per type; "collected" is read from the per-server store. No JSON, no
 - Fish in bundles and in chests opened for less than a second.
 - Toasts for named varieties, completed rows and completed types.
 - Type and color names in the player's language.
-- The whole screen fits every GUI scale and remembers its two view toggles.
+- The whole screen fits every GUI scale and remembers its two view toggles. **Show: Missing** works in
+  the Named checklist too.
+- Fish are never cut off, and fill the room they have.
 - Settings file.
 
 **Deferred / dropped:**
