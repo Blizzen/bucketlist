@@ -34,12 +34,12 @@ final class SaveData {
 	final Map<String, String> oldFiles = new HashMap<>();
 	/** Members this version does not know. */
 	private final JsonObject others = new JsonObject();
-	private long format = FORMAT;
+	private double format = FORMAT;
 
 	static SaveData parse(byte[] content) throws DamagedException {
 		JsonObject json = JsonFiles.parse(content, JsonObject.class);
 		SaveData data = new SaveData();
-		data.format = number(json.get("format"));
+		data.format = format(json.get("format"));
 		if (json.get("variants") instanceof JsonObject variants) {
 			variants.entrySet().forEach(e -> {
 				try {
@@ -61,6 +61,14 @@ final class SaveData {
 		json.entrySet().stream().filter(e -> !KNOWN.contains(e.getKey()))
 				.forEach(e -> data.others.add(e.getKey(), e.getValue()));
 		return data;
+	}
+
+	/** v0.1.0 wrote none. We always write a number, so anything else comes from a later version. */
+	private static double format(JsonElement e) {
+		if (e == null) {
+			return 0;
+		}
+		return e instanceof JsonPrimitive p && p.isNumber() ? p.getAsDouble() : Double.POSITIVE_INFINITY;
 	}
 
 	/** The number in {@code e}, or 0 if it is missing or something else. */

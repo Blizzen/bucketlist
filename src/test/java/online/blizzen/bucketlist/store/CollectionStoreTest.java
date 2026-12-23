@@ -136,18 +136,21 @@ class CollectionStoreTest {
 
 	@Test
 	void neverWritesAFileOfANewerVersion() throws IOException {
-		for (String newer : new String[] {"{\"format\":3,\"variants\":{\"0\":5}}", "{\"format\":3,\"fish\":[0]}"}) {
-			for (String name : new String[] {"example.com.json", "example.com.json.bak"}) {
-				Files.writeString(dir.resolve(name), newer);
-				boolean readable = newer.contains("variants");
-				assertEquals(readable ? Set.of(0) : Set.of(), reopen(SERVER));
-				store.markCollected(1, 1);
-				store.stop();
-				try (Stream<Path> files = Files.list(dir)) {
-					assertEquals(List.of(dir.resolve(name)), files.toList());
+		for (String format : new String[] {"3", "2.5", "1e3", "99999999999999999999", "1e999999999",
+				"\"3.0\"", "\"v3\"", "{\"major\":3}", "[3]", "null"}) {
+			for (String content : new String[] {"\"variants\":{\"0\":5}", "\"fish\":[0]"}) {
+				String newer = "{\"format\":" + format + "," + content + "}";
+				for (String name : new String[] {"example.com.json", "example.com.json.bak"}) {
+					Files.writeString(dir.resolve(name), newer);
+					assertEquals(content.contains("variants") ? Set.of(0) : Set.of(), reopen(SERVER), newer);
+					store.markCollected(1, 1);
+					store.stop();
+					try (Stream<Path> files = Files.list(dir)) {
+						assertEquals(List.of(dir.resolve(name)), files.toList(), newer);
+					}
+					assertEquals(newer, Files.readString(dir.resolve(name)));
+					Files.delete(dir.resolve(name));
 				}
-				assertEquals(newer, Files.readString(dir.resolve(name)));
-				Files.delete(dir.resolve(name));
 			}
 		}
 	}
@@ -223,6 +226,19 @@ class CollectionStoreTest {
 		assertEquals(Set.of(0), reopen(ServerKey.realm("Our Realm", "203.0.113.7")));
 		assertEquals(Set.of(1), reopen(ServerKey.lan("Steve - World", "192.168.1.5:50123")));
 		assertEquals(Set.of(), reopen(ServerKey.lan("Alex - World", null)));
+	}
+
+	@Test
+	void currentFileOfAServerIsNotAnOldFileOfARealm() {
+		collect(server("203.0.113.7"), 0);
+		assertEquals(Set.of(), reopen(ServerKey.realm("Our Realm", "203.0.113.7")));
+	}
+
+	@Test
+	void ownFileIsNotAnOldFile() throws IOException {
+		Files.writeString(file, "{ \"variants\": { \"0\": 5 } }"); // as v0.1.0 left it
+		collect(SERVER, 1);
+		assertFalse(Files.readString(file).contains("\"example.com.json\""), "listed among its own old files");
 	}
 
 	@Test
