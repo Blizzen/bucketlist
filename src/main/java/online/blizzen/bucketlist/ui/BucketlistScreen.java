@@ -158,14 +158,13 @@ public class BucketlistScreen extends Screen {
 			context.drawBorder(r.x(), r.y(), r.w(), r.h(), complete ? 0xFF55FF55 : (hover ? 0xFFFFFFFF : 0xFF000000));
 
 			// Name + count, centered at the top.
-			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(TropicalFishVariant.TYPE_NAMES[i]),
-					r.centerX(), r.y() + 4, complete ? 0x55FF55 : 0xFFFFFF);
+			drawFitted(context, TropicalFishVariant.typeName(i), r.centerX(), r.y() + 4, r.w() - 4,
+					complete ? 0x55FF55 : 0xFFFFFF);
 			context.drawCenteredTextWithShadow(this.textRenderer, Text.literal(count + " / " + TYPE_MAX),
 					r.centerX(), r.y() + 14, 0xC0C0C0);
 
 			// Big centered representative fish (the type's iconic colours).
-			int variant = new TropicalFishVariant(i / TropicalFishVariant.PATTERNS, i % TropicalFishVariant.PATTERNS,
-					REP_BASE[i], REP_PATTERN[i]).pack();
+			int variant = TropicalFishVariant.of(i, REP_BASE[i], REP_PATTERN[i]).pack();
 			fish.draw(context, variant, ScreenLayout.fishInCard(r), settings.sideView, mouseX, mouseY);
 
 			drawProgressBar(context, r.x() + 6, r.bottom() - 6, r.w() - 12, count);
@@ -220,7 +219,7 @@ public class BucketlistScreen extends Screen {
 			int bg = sel ? 0xFF4A4A4A : (r.contains(mouseX, mouseY) ? 0xFF333333 : 0xFF222222);
 			context.fill(r.x(), r.y(), r.right(), r.bottom(), bg);
 			context.drawBorder(r.x(), r.y(), r.w(), r.h(), sel ? 0xFFFFFFFF : 0xFF000000);
-			drawFitted(context, Text.literal(TropicalFishVariant.TYPE_NAMES[i]), r.centerX(), r.y() + (r.h() - 12) / 2, r.w() - 4,
+			drawFitted(context, TropicalFishVariant.typeName(i), r.centerX(), r.y() + (r.h() - 12) / 2, r.w() - 4,
 					sel ? 0xFFFFFF : (count >= TYPE_MAX ? 0x55FF55 : 0xC0C0C0));
 			drawProgressBar(context, r.x() + 3, r.bottom() - 5, r.w() - 6, count);
 		}
@@ -264,7 +263,8 @@ public class BucketlistScreen extends Screen {
 
 		int count = store.typeCount(selectedType);
 		int textW = r.w() - 6;
-		drawFitted(context, Text.literal(TropicalFishVariant.TYPE_NAMES[selectedType] + " — " + count + " / " + TYPE_MAX),
+		drawFitted(context, Text.translatable("bucketlist.screen.type_progress",
+						TropicalFishVariant.typeName(selectedType), count, TYPE_MAX),
 				r.centerX(), r.y() + 5, textW, count >= TYPE_MAX ? 0x55FF55 : 0xFFFFFF);
 
 		int shown = shownVariant();
@@ -276,9 +276,9 @@ public class BucketlistScreen extends Screen {
 		if (nameKey != null) {
 			drawFitted(context, Text.translatable(nameKey), r.centerX(), linesY, textW, 0xFFD55F);
 		}
-		drawFitted(context, Text.translatable("bucketlist.screen.base", TropicalFishVariant.COLOR_NAMES[tv.baseColor()]),
+		drawFitted(context, Text.translatable("bucketlist.screen.base", TropicalFishVariant.colorName(tv.baseColor())),
 				r.centerX(), linesY + 11, textW, 0xC0C0C0);
-		drawFitted(context, Text.translatable("bucketlist.screen.pattern", TropicalFishVariant.COLOR_NAMES[tv.patternColor()]),
+		drawFitted(context, Text.translatable("bucketlist.screen.pattern", TropicalFishVariant.colorName(tv.patternColor())),
 				r.centerX(), linesY + 22, textW, 0xC0C0C0);
 		boolean got = store.collectedVariants().contains(shown);
 		drawFitted(context, Text.translatable(got ? "bucketlist.screen.collected" : "bucketlist.screen.not_collected"),

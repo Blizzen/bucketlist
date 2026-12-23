@@ -36,14 +36,15 @@ class FishPreviewTest {
 	}
 
 	private static void fits(int type, Rect box, Pose pose, boolean side) {
-		int variant = new TropicalFishVariant(type / 6, type % 6, 0, 0).pack();
+		int variant = TropicalFishVariant.of(type, 0, 0).pack();
 		float scale = FishPreview.scale(variant, box, side);
 		Extent extent = FishPreview.extent(variant, pose);
 		float w = extent.width() * scale;
 		float h = extent.height() * scale;
+		String name = TropicalFishVariant.typeName(type).getString();
 		// Within half a pixel of the margin, which is at least one.
-		assertTrue(w <= box.w() - 1.5 && h <= box.h() - 1.5, TropicalFishVariant.TYPE_NAMES[type] + " is " + w + "x" + h + " in " + box);
+		assertTrue(w <= box.w() - 1.5 && h <= box.h() - 1.5, name + " is " + w + "x" + h + " in " + box);
 		// Broadside, it reaches from one margin to the other.
-		assertTrue(!side || w > box.w() * 0.84 || h > box.h() * 0.84, TropicalFishVariant.TYPE_NAMES[type] + " is only " + w + "x" + h + " in " + box);
+		assertTrue(!side || w > box.w() * 0.84 || h > box.h() * 0.84, name + " is only " + w + "x" + h + " in " + box);
 	}
 }

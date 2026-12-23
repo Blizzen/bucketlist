@@ -20,8 +20,8 @@ public final class FishCatalog {
 	/** One collectible variant (a leaf in a type's grid). */
 	public record Leaf(int variant, int baseColor, int patternColor, boolean named) {}
 
-	/** One fish type (a tab): a (size, pattern) pair with its 256-variant grid. */
-	public record Type(int index, String name, int size, int pattern, List<Leaf> leaves) {}
+	/** One fish type (a tab) with its 256-variant grid. */
+	public record Type(int index, List<Leaf> leaves) {}
 
 	private static final List<Type> TYPES = build();
 
@@ -40,16 +40,14 @@ public final class FishCatalog {
 	private static List<Type> build() {
 		List<Type> types = new ArrayList<>(TropicalFishVariant.TYPES);
 		for (int t = 0; t < TropicalFishVariant.TYPES; t++) {
-			int size = t / TropicalFishVariant.PATTERNS;
-			int pattern = t % TropicalFishVariant.PATTERNS;
 			List<Leaf> leaves = new ArrayList<>(TropicalFishVariant.COLORS * TropicalFishVariant.COLORS);
 			for (int base = 0; base < TropicalFishVariant.COLORS; base++) {
 				for (int patternColor = 0; patternColor < TropicalFishVariant.COLORS; patternColor++) {
-					int variant = new TropicalFishVariant(size, pattern, base, patternColor).pack();
+					int variant = TropicalFishVariant.of(t, base, patternColor).pack();
 					leaves.add(new Leaf(variant, base, patternColor, NamedVarieties.isNamed(variant)));
 				}
 			}
-			types.add(new Type(t, TropicalFishVariant.TYPE_NAMES[t], size, pattern, List.copyOf(leaves)));
+			types.add(new Type(t, List.copyOf(leaves)));
 		}
 		return List.copyOf(types);
 	}

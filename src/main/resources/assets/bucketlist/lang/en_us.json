@@ -9,6 +9,7 @@
 	"bucketlist.screen.show_missing": "Show: Missing",
 	"bucketlist.screen.side_on": "Side: On",
 	"bucketlist.screen.side_off": "Side: Off",
+	"bucketlist.screen.type_progress": "%s — %s / %s",
 	"bucketlist.screen.base": "Base: %s",
 	"bucketlist.screen.pattern": "Pattern: %s",
 	"bucketlist.screen.collected": "Collected",
@@ -17,8 +18,9 @@
 	"bucketlist.progress.named": "%s / %s named",
 
 	"bucketlist.toast.new_variant": "New tropical fish collected!",
+	"bucketlist.toast.variant": "%s · %s / %s",
 	"bucketlist.toast.bulk": "+%s new variants",
-	"bucketlist.toast.row_complete": "Row complete: %s",
+	"bucketlist.toast.row_complete": "Row complete: %s · %s",
 	"bucketlist.toast.rows_complete": "%s rows complete",
 	"bucketlist.toast.type_complete": "Type complete: %s",
 	"bucketlist.toast.types_complete": "%s types complete",

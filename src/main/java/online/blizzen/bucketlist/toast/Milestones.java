@@ -45,7 +45,7 @@ public record Milestones(List<TropicalFishVariant> rows, List<Integer> types, bo
 			}
 			int base = key % TropicalFishVariant.COLORS;
 			if (!types.contains(type) && rowComplete(type, base, collected)) {
-				rows.add(cell(type, base, 0));
+				rows.add(TropicalFishVariant.of(type, base, 0));
 			}
 		}
 		return new Milestones(List.copyOf(rows), List.copyOf(types),
@@ -64,15 +64,10 @@ public record Milestones(List<TropicalFishVariant> rows, List<Integer> types, bo
 
 	private static boolean rowComplete(int type, int base, Set<Integer> collected) {
 		for (int pattern = 0; pattern < TropicalFishVariant.COLORS; pattern++) {
-			if (!collected.contains(cell(type, base, pattern).pack())) {
+			if (!collected.contains(TropicalFishVariant.of(type, base, pattern).pack())) {
 				return false;
 			}
 		}
 		return true;
-	}
-
-	private static TropicalFishVariant cell(int type, int base, int patternColor) {
-		return new TropicalFishVariant(type / TropicalFishVariant.PATTERNS, type % TropicalFishVariant.PATTERNS,
-				base, patternColor);
 	}
 }

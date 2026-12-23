@@ -233,10 +233,10 @@ public class BucketlistClientGameTest implements FabricClientGameTest {
 		hover(context, layout.cell(v.baseColor(), v.patternColor()));
 		BufferedImage shot = look(context);
 		int shown = context.computeOnClient(client -> onScreen(client, BucketlistScreen::shownVariant));
-		check(shown == variant, "hovering " + v.describe() + " shows " + TropicalFishVariant.unpack(shown).describe());
+		check(shown == variant, "hovering " + v + " shows " + TropicalFishVariant.unpack(shown));
 		Rect panel = layout.panel();
 		Rect lastLine = new Rect(panel.x() + 3, panel.bottom() - 13, panel.w() - 6, 10);
-		check(hasGreen(shot, lastLine) == collected, "wrong status of " + v.describe());
+		check(hasGreen(shot, lastLine) == collected, "wrong status of " + v);
 		return shot;
 	}
 
@@ -463,12 +463,11 @@ public class BucketlistClientGameTest implements FabricClientGameTest {
 	}
 
 	private static String name(int type) {
-		return TropicalFishVariant.TYPE_NAMES[type];
+		return TropicalFishVariant.typeName(type).getString();
 	}
 
 	private static int variant(int type, int baseColor, int patternColor) {
-		return new TropicalFishVariant(type / TropicalFishVariant.PATTERNS, type % TropicalFishVariant.PATTERNS,
-				baseColor, patternColor).pack();
+		return TropicalFishVariant.of(type, baseColor, patternColor).pack();
 	}
 
 	private static ItemStack bucket(int variant) {
