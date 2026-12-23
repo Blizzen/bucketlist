@@ -11,8 +11,7 @@ and the experience*:
 
 - the goal of collecting every tropical fish variant,
 - the two-goal framing (the 22 named varieties + the full 3,072),
-- the advancement-tree presentation (Global tab + per-type tabs; `challenge`/`goal`/`task`
-  frames), and
+- the global overview + per-type tabs presentation, and
 - the `inventory_changed` on a tropical-fish bucket detection idea.
 
 Thank you to AntoninHuaut for the original concept.
