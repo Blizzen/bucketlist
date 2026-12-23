@@ -117,4 +117,19 @@ record ScreenLayout(boolean compact, Rect overviewButton, Rect namedButton, Rect
 		return new ScreenLayout(compact, overviewButton, namedButton, showButton, sideButton,
 				tabs, cards, named, cell, grid, panel);
 	}
+
+	/** The part of an overview card for the fish: below the two lines of text, above the progress bar. */
+	static Rect fishInCard(Rect card) {
+		return new Rect(card.x + 8, card.y + 24, card.w - 16, card.h - 32);
+	}
+
+	/** The part of a named row for the fish: its left end. */
+	static Rect fishInRow(Rect row) {
+		return new Rect(row.x + 2, row.y + 1, Math.max(22, row.h + 4), row.h - 2);
+	}
+
+	/** The part of the preview panel for the fish: between the title and the four lines about it. */
+	Rect fishInPanel() {
+		return new Rect(panel.x + 6, panel.y + 16, panel.w - 12, panel.h - 64);
+	}
 }
