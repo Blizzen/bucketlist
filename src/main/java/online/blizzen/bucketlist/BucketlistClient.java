@@ -140,7 +140,7 @@ public class BucketlistClient implements ClientModInitializer {
 	}
 
 	private void flushToast(MinecraftClient client) {
-		ToastQueue.onCollected(client, List.copyOf(pendingToast), store.namedCount(), store.count());
+		ToastQueue.onCollected(client, List.copyOf(pendingToast), store);
 		pendingToast.clear();
 	}
 
