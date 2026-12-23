@@ -28,7 +28,7 @@ dependencies {
 	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
 }
 
-// Client game test (src/gametest): starts the real game, so it is not part of `build`.
+// Client game test (src/gametest): starts the real game, so `build` only compiles it.
 // Run it with `./gradlew runClientGameTest`.
 fabricApi {
 	configureTests {
@@ -37,6 +37,10 @@ fabricApi {
 		enableGameTests = false
 		enableClientGameTests = true
 	}
+}
+
+check {
+	dependsOn gametestClasses
 }
 
 test {
