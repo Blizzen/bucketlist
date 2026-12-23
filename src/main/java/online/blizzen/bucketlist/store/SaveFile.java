@@ -47,9 +47,10 @@ final class SaveFile {
 	}
 
 	/** Whether all that is in memory is on disk to stay, so that a place that was left can be
-	 *  forgotten. What could not be read is for the next visit. */
+	 *  forgotten. What could not be read is for the next visit, except in a new world: by then
+	 *  nobody can tell that an old file is not about it. */
 	boolean isSafe() {
-		return !unsaved && looks == 0;
+		return !unsaved && looks == 0 && (allRead || !key.justCreated());
 	}
 
 	boolean isUnsaved() {
@@ -155,7 +156,9 @@ final class SaveFile {
 					}
 					if (!key.justCreated()) {
 						data.merge(found);
-						Bucketlist.LOGGER.info("Merged {} variants from {} into {}", found.variants.size(), old, file);
+						if (reported.add(old + hash)) { // it is merged again as long as the result cannot be saved
+							Bucketlist.LOGGER.info("Merged {} variants from {} into {}", found.variants.size(), old, file);
+						}
 					}
 					data.oldFiles.put(name, hash);
 				} catch (NoSuchFileException e) {

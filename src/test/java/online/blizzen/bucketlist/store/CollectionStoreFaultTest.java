@@ -459,6 +459,20 @@ class CollectionStoreFaultTest {
 		assertEquals(Set.of(), store.collectedVariants());
 	}
 
+	@Test
+	void newWorldLeftBeforeItsOldFileCouldBeRead() throws IOException {
+		Files.writeString(dir.resolve("singleplayer_New_World.json"), json(0, MONTHS));
+		fs.broken = (op, p) -> op.equals("read") && p.getFileName().toString().equals("singleplayer_New_World.json");
+		CollectionStore store = new CollectionStore(fs.wrap(config));
+		store.open(ServerKey.singleplayer("New World (1)", 7, "New World", 100));
+		store.close();
+		fs.broken = (op, p) -> false;
+		store.saveIfDirty();
+		store = new CollectionStore(config);
+		store.open(ServerKey.singleplayer("New World (1)", 7, "New World", 100_000));
+		assertEquals(Set.of(), store.collectedVariants());
+	}
+
 	/** One finds a fish as a chest closes, just before its regular scan; the other at the same
 	 *  moment. Tries every order of their file operations. */
 	@Test
