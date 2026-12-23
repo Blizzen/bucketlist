@@ -132,4 +132,10 @@ record ScreenLayout(boolean compact, Rect overviewButton, Rect namedButton, Rect
 	Rect fishInPanel() {
 		return new Rect(panel.x + 6, panel.y + 16, panel.w - 12, panel.h - 64);
 	}
+
+	/** Filled pixels of a progress bar: at least one once anything is collected, all of them only
+	 *  when everything is. */
+	static int barFill(int width, int count, int total) {
+		return Math.max(count > 0 ? 1 : 0, width * count / total);
+	}
 }

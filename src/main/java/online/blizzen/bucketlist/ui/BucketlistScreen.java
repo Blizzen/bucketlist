@@ -128,7 +128,7 @@ public class BucketlistScreen extends Screen {
 
 	private static void drawProgressBar(DrawContext context, int x, int y, int w, int count) {
 		context.fill(x, y, x + w, y + 3, 0xFF101010);
-		int fill = Math.round(w * (count / (float) TYPE_MAX));
+		int fill = ScreenLayout.barFill(w, count, TYPE_MAX);
 		if (fill > 0) {
 			context.fill(x, y, x + fill, y + 3, count >= TYPE_MAX ? 0xFF55FF55 : 0xFF55AAFF);
 		}

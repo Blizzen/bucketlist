@@ -65,6 +65,17 @@ class ScreenLayoutTest {
 		ScreenLayout.of(1, 1);
 	}
 
+	@Test
+	void progressBarShowsTheFirstAndTheLastFish() {
+		for (int width = 40; width <= 80; width++) {
+			assertEquals(0, ScreenLayout.barFill(width, 0, 256));
+			assertEquals(1, ScreenLayout.barFill(width, 1, 256));
+			assertEquals(width / 2.0, ScreenLayout.barFill(width, 128, 256), 0.5);
+			assertEquals(width - 1, ScreenLayout.barFill(width, 255, 256));
+			assertEquals(width, ScreenLayout.barFill(width, 256, 256));
+		}
+	}
+
 	private static void check(List<Rect> rects, int w, int h) {
 		for (int i = 0; i < rects.size(); i++) {
 			Rect a = rects.get(i);
