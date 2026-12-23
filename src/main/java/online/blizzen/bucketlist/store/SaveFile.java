@@ -21,7 +21,7 @@ import java.util.Set;
  *
  * <p>Two clients may use the same folder. If both save in the same instant, one can replace what
  * the other has just written. So a save is looked at again until a second later, and repeated if
- * it is gone. What remains: the latest catch is lost if the client that made it stops before that.
+ * it is gone. What remains: the latest catch can be lost if its client stops before that.
  */
 final class SaveFile {
 
